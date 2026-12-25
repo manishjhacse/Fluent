@@ -8,18 +8,19 @@ import AdminSettings from '../models/AdminSettings.js';
 import CustomError from '../utils/CustomError.js';
 import { catchAsync } from '../middleware/errorHandler.js';
 import { sendPaymentConfirmationEmail } from '../utils/emailService.js';
-import { UNIT_PAISE, validQuantity } from '../services/credits.js';
+import { UNIT_PAISE } from '../services/credits.js';
 
+const DEMO_CREDITS = 5;
+const DEMO = 'demo';
+const usedMessage = 'You’ve used your one-time demo top-up. Fluent is a personal project and does not sell credits.';
 const orderId = /^order_[a-zA-Z0-9]{5,64}$/;
 const paymentId = /^pay_[a-zA-Z0-9]{5,64}$/;
 const validId = (value, pattern) => typeof value === 'string' && pattern.test(value);
 
 function credentials() {
   const { RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: webhook } = process.env;
-  const production = process.env.NODE_ENV === 'production';
-  if (!/^rzp_(live|test)_[A-Za-z0-9]+$/.test(id) || !secret?.trim() ||
-      (production && (!id.startsWith('rzp_live_') || !webhook?.trim() || webhook === secret))) {
-    throw new CustomError('Payment verification is not configured.', 503);
+  if (!/^rzp_test_[A-Za-z0-9]+$/.test(id) || !secret?.trim()) {
+    throw new CustomError('Demo checkout is unavailable. Only Razorpay test credentials are supported.', 503);
   }
   return { id, secret, webhook, api: new Razorpay({ key_id: id, key_secret: secret }) };
 }
@@ -37,17 +38,29 @@ async function gateway(request) {
 
 export const createOrder = catchAsync(async (req, res) => {
   const credits = req.body?.credits;
-  if (!validQuantity(credits) || Object.keys(req.body).length !== 1) {
-    throw new CustomError('Enter a whole number of credits from 1 to 10,000.', 400);
+  if (credits !== DEMO_CREDITS || Object.keys(req.body).length !== 1) {
+    throw new CustomError('The demo allows exactly 5 credits.', 400);
   }
   const { api, id } = credentials();
   const settings = await AdminSettings.findOne({ key: 'system_config' });
   if (settings?.featureFlags?.enablePremiumPlans === false || settings?.featureFlags?.enableMaintenanceMode) {
-    throw new CustomError('Purchases are temporarily paused.', 503);
+    throw new CustomError('Demo checkout is temporarily paused.', 503);
   }
   const userId = req.user._id;
-  if (!await Subscription.exists({ userId })) throw new CustomError('Credit account unavailable.', 409);
-  const amount = credits * UNIT_PAISE;
+  const wallet = await Subscription.findOne({ userId }).select('+demoOrderId');
+  if (!wallet) throw new CustomError('Credit account unavailable.', 409);
+  if (wallet.demoOrderId) throw new CustomError(usedMessage, 409);
+  const amount = DEMO_CREDITS * UNIT_PAISE;
+  const send = (payment, status) => {
+    if (payment?.status !== 'pending' || payment.gatewayKeyId !== id || payment.credits !== DEMO_CREDITS) {
+      throw new CustomError('Demo order unavailable. Check your order history.', 409);
+    }
+    return res.status(status).json({ status: 'success', data: {
+      orderId: payment.razorpayOrderId, keyId: id, amount, credits, currency: 'INR',
+    } });
+  };
+  const existing = await Payment.findOne({ userId, planType: DEMO });
+  if (existing) return send(existing, 200);
   const order = await gateway(() => api.orders.create({
     amount, currency: 'INR', receipt: crypto.randomUUID(), partial_payment: false,
     notes: { userId: String(userId), credits: String(credits) },
@@ -55,15 +68,20 @@ export const createOrder = catchAsync(async (req, res) => {
   if (!validId(order.id, orderId) || Number(order.amount) !== amount || order.currency !== 'INR') {
     throw new CustomError('Order details could not be verified.', 502);
   }
-  await Payment.create({
-    userId, credits, amount: amount / 100, planType: 'credits', gatewayKeyId: id,
-    razorpayOrderId: order.id, currency: 'INR', status: 'pending',
-  });
-  res.status(201).json({ status: 'success', data: { orderId: order.id, keyId: id, amount, credits, currency: 'INR' } });
+  try {
+    const payment = await Payment.create({
+      userId, credits, amount: amount / 100, planType: DEMO, gatewayKeyId: id,
+      razorpayOrderId: order.id, currency: 'INR', status: 'pending',
+    });
+    return send(payment, 201);
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    return send(await Payment.findOne({ userId, planType: DEMO }), 200);
+  }
 });
 
 export function matchesCapture(order, capture, id) {
-  return validQuantity(order.credits) && order.amount * 100 === order.credits * UNIT_PAISE &&
+  return order.planType === DEMO && order.gatewayKeyId?.startsWith('rzp_test_') && order.credits === DEMO_CREDITS && order.amount * 100 === order.credits * UNIT_PAISE &&
     order.currency === 'INR' && capture?.currency === order.currency &&
     capture.amount === order.amount * 100 && capture.order_id === order.razorpayOrderId &&
     capture.id === id && capture.status === 'captured' && capture.captured === true &&
@@ -71,7 +89,7 @@ export function matchesCapture(order, capture, id) {
 }
 
 // The wallet records the order and increments the balance in a single write.
-// Retries can repair an interrupted invoice or status update without paying twice.
+// Retries can finish the status update without granting another top-up.
 export async function settle(order, id, api) {
   if (order.status === 'success' && order.razorpayPaymentId === id) return;
   if (order.status !== 'pending') throw new CustomError('Order is closed.', 409);
@@ -85,16 +103,14 @@ export async function settle(order, id, api) {
     if (await Payment.exists({ _id, status: 'success', razorpayPaymentId: id })) return;
     throw new CustomError('Payment reference conflict.', 409);
   }
-  const result = await Subscription.updateOne({ userId, appliedOrders: { $ne: razorpayOrderId } }, {
+  const result = await Subscription.updateOne({ userId, demoOrderId: null }, {
+    $set: { demoOrderId: razorpayOrderId },
     $addToSet: { appliedOrders: razorpayOrderId },
-    $inc: { creditsRemaining: credits, totalCreditsEverPurchased: credits },
+    $inc: { creditsRemaining: DEMO_CREDITS },
   });
-  if (!result.modifiedCount && !await Subscription.exists({ userId, appliedOrders: razorpayOrderId })) {
-    throw new CustomError('Credit account unavailable.', 503);
+  if (!result.modifiedCount && !await Subscription.exists({ userId, demoOrderId: razorpayOrderId })) {
+    throw new CustomError(usedMessage, 409);
   }
-  await Invoice.updateOne({ _id }, { $setOnInsert: {
-    userId, paymentId: _id, amount, planType: 'credits', invoiceNumber: 'VC-' + _id, status: 'paid',
-  } }, { upsert: true });
   const completed = await Payment.updateOne({ _id, status: 'pending', razorpayPaymentId: id }, { status: 'success' });
   if (completed.modifiedCount) {
     User.findById(userId).then(user => user && sendPaymentConfirmationEmail(user, credits, amount, id))
@@ -104,7 +120,7 @@ export async function settle(order, id, api) {
 
 async function ownedOrder(req, id, key) {
   if (!validId(id, orderId)) throw new CustomError('Invalid order reference.', 400);
-  const order = await Payment.findOne({ userId: req.user._id, razorpayOrderId: id, gatewayKeyId: key, planType: 'credits' });
+  const order = await Payment.findOne({ userId: req.user._id, razorpayOrderId: id, gatewayKeyId: key, planType: DEMO });
   if (!order) throw new CustomError('Order not found.', 404);
   return order;
 }
@@ -144,7 +160,7 @@ export const handleWebhook = catchAsync(async (req, res) => {
   if (['payment.captured', 'order.paid'].includes(event?.event)) {
     const payment = event.payload?.payment?.entity;
     if (!validId(payment?.order_id, orderId) || !validId(payment.id, paymentId)) throw new CustomError('Invalid payment.', 400);
-    const order = await Payment.findOne({ razorpayOrderId: payment.order_id, gatewayKeyId: id, planType: 'credits' });
+    const order = await Payment.findOne({ razorpayOrderId: payment.order_id, gatewayKeyId: id, planType: DEMO });
     if (order) await settle(order, payment.id, api);
   }
   res.sendStatus(200);
@@ -152,8 +168,9 @@ export const handleWebhook = catchAsync(async (req, res) => {
 
 export const getBillingHistory = catchAsync(async (req, res) => {
   const billingHistory = await Payment.find({ userId: req.user._id })
-    .select('amount currency status credits createdAt razorpayOrderId razorpayPaymentId').sort({ createdAt: -1 }).limit(100);
-  res.json({ status: 'success', data: { billingHistory } });
+    .select('planType amount currency status credits createdAt razorpayOrderId razorpayPaymentId').sort({ createdAt: -1 }).limit(100);
+  const demoUsed = Boolean(await Subscription.exists({ userId: req.user._id, demoOrderId: { $ne: null } }));
+  res.json({ status: 'success', data: { billingHistory, demoUsed } });
 });
 
 export const getInvoices = catchAsync(async (req, res) => {

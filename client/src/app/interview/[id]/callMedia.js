@@ -1,3 +1,4 @@
+import { interviewerVoice, spokenQuestion } from './speech.mjs';
 import { useState, useCallback, useRef, useEffect } from 'react';
 
 export function useCamera() {
@@ -75,13 +76,11 @@ export function useQuestionVoice(question, autoPlay, blocked) {
       setError(unavailable);
       return;
     }
-    const speech = new SpeechSynthesisUtterance((question.text || question.question || '').replace(/[`*]/g, ''));
+    const speech = new SpeechSynthesisUtterance(spokenQuestion(question.text || question.question || ''));
     speech.lang = 'en-IN';
-    const voices = window.speechSynthesis.getVoices();
-    const indian = voices.find(v => /^en[-_]IN\b/i.test(v.lang))
-      || voices.find(v => /^en/i.test(v.lang) && /\bIndia(n)?\b/i.test(v.name));
-    if (indian) speech.voice = indian;
-    speech.rate = 0.97;
+    const voice = interviewerVoice(window.speechSynthesis.getVoices());
+    if (voice) speech.voice = voice;
+    speech.rate = 0.93;
     utterance.current = speech;
     setSpeaking(true);
     setError('');

@@ -45,5 +45,7 @@ const paymentSchema = new mongoose.Schema({
 paymentSchema.index({ razorpayOrderId: 1 }, { unique: true, partialFilterExpression: { credits: { $exists: true } } });
 paymentSchema.index({ razorpayPaymentId: 1 }, { unique: true, partialFilterExpression: { credits: { $exists: true }, razorpayPaymentId: { $gt: '' } } });
 
+paymentSchema.index({ userId: 1, planType: 1 }, { unique: true, partialFilterExpression: { planType: 'demo' } });
+
 const Payment = mongoose.model('Payment', paymentSchema);
 export default Payment;

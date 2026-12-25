@@ -557,10 +557,10 @@ export default function Landing() {
       <section id="pricing" className="bg-white py-20 px-6 border-y border-bone">
         <div className="max-w-[1050px] mx-auto grid md:grid-cols-2 items-center gap-10">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-cobalt">Pay as you go</p>
-            <h2 className="font-display text-6xl text-navy my-4">₹10 per credit</h2>
-            <p className="text-steel leading-relaxed">Get 5 free credits when you verify your account. That covers a resume review and two easy or medium interviews. Buy any whole number of credits when you need more.</p>
-            <Link href={isAuthenticated ? '/dashboard/billing' : '/register'} className="inline-flex mt-6 bg-cobalt text-white font-semibold px-6 py-3 rounded-xl">{isAuthenticated ? 'Buy credits' : 'Get 5 free credits'} →</Link>
+            <p className="text-xs font-semibold uppercase tracking-widest text-cobalt">Personal project</p>
+            <h2 className="font-display text-6xl text-navy my-4">5 free credits</h2>
+            <p className="text-steel leading-relaxed">Get 5 free credits when you verify your account. That covers a resume review and two easy or medium interviews. Try one simulated Razorpay checkout for 5 more credits. No real payments.</p>
+            <Link href={isAuthenticated ? '/dashboard/billing' : '/register'} className="inline-flex mt-6 bg-cobalt text-white font-semibold px-6 py-3 rounded-xl">{isAuthenticated ? 'View demo credits' : 'Get 5 free credits'} →</Link>
           </div>
           <div className="rounded-3xl bg-linen border border-bone p-7">
             <h3 className="font-semibold text-lg text-navy">What each activity costs</h3>

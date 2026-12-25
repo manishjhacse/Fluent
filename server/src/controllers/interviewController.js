@@ -322,7 +322,7 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
     const previousQA = pastQuestions.map(q => {
       const ans = pastAnswers.find(a => a.questionId.toString() === q._id.toString());
       return {
-        question: q.text, type: q.type,
+        question: q.text, topics: q.expectedTopics, isFollowUp: q.isFollowUp,
         answer: ans && !ans.isSkipped ? (q.type === 'coding' ? ans.codeSubmitted : ans.userAnswer) : '',
       };
     });
@@ -346,6 +346,7 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
       { $setOnInsert: {
       interviewId,
       text: nextQData.text,
+      isFollowUp: nextQData.isFollowUp === true,
       type: nextQData.type || 'conceptual',
       expectedTopics: nextQData.expectedTopics || [],
       codeSnippet: nextQData.codeSnippet || '',

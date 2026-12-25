@@ -86,7 +86,7 @@ const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 
 if (!process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_WEBHOOK_SECRET === RAZORPAY_KEY_SECRET) reportWarning('Configure a separate Razorpay webhook secret for payment recovery.');
-if (process.env.NODE_ENV === 'production' && !RAZORPAY_KEY_ID?.startsWith('rzp_live_')) reportError('Production checkout needs live Razorpay credentials.');
+if (RAZORPAY_KEY_ID && !RAZORPAY_KEY_ID.startsWith('rzp_test_')) reportError('Demo checkout requires Razorpay test credentials.');
 if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
   reportWarning('Razorpay keys are unset. Credit checkout is disabled.');
 } else {

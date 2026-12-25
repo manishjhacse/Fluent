@@ -248,7 +248,7 @@ export default function Dashboard() {
               </p>
               {credits <= 2 && (
                 <Link href="/dashboard/billing" className="text-[11px] text-cobalt font-semibold no-underline mt-0.5 block hover:underline">
-                  Get more →
+                  View credits →
                 </Link>
               )}
             </div>

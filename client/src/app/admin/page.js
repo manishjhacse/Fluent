@@ -238,7 +238,7 @@ export default function AdminDashboard() {
   const revenueTimeline = stats?.revenueTimeline || [];
 
   const planData = [
-    { name: 'Paid orders', count: planStats.purchases || 0 },
+    { name: 'Completed orders', count: planStats.purchases || 0 },
     { name: 'Credits sold', count: planStats.credits || 0 },
   ];
 
@@ -350,7 +350,7 @@ export default function AdminDashboard() {
               </div>
 
               <div className="rounded-3xl p-5 border border-bone bg-white space-y-4 shadow-sm">
-                <h3 className="text-xs font-bold text-steel uppercase tracking-widest">Credit purchases</h3>
+                <h3 className="text-xs font-bold text-steel uppercase tracking-widest">Credit orders</h3>
                 <div className="min-h-[250px] w-full overflow-hidden">
                   <ResponsiveContainer width="100%" height={250}>
                     <BarChart data={planData}>
@@ -722,7 +722,7 @@ export default function AdminDashboard() {
                       <td className="py-3 capitalize text-steel">{p.credits ?? 'Prior purchase'}</td>
                       <td className="py-3 font-mono text-[11px] text-steel">{p.razorpayOrderId}</td>
                       <td className="py-3 font-mono text-[11px] text-steel">{p.razorpayPaymentId || 'N/A'}</td>
-                      <td className="py-3 text-navy">₹{p.amount}</td>
+                      <td className="py-3 text-navy">{p.planType === 'demo' && 'Test · '}₹{p.amount}</td>
                       <td className="py-3 text-right">
                         <span className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold uppercase ${
                           p.status === 'success'
@@ -857,7 +857,7 @@ export default function AdminDashboard() {
               {[
                 { key: 'enableAIInterviews', title: 'Enable Generative AI Interviews', desc: 'Toggle automated question production workflows.' },
                 { key: 'enablePublicRegistration', title: 'Enable Public Registration', desc: 'Toggles student sign-ups to platform.' },
-                { key: 'enablePremiumPlans', title: 'Enable credit purchases', desc: 'Allow one-time purchases at ₹10 per credit.' },
+                { key: 'enablePremiumPlans', title: 'Enable demo checkout', desc: 'Allow one test top-up of 5 credits per account.' },
                 { key: 'enableMaintenanceMode', title: 'Maintenance Mode', desc: 'Bypasses mock interview arena with notice message.' },
               ].map((flag) => (
                 <div key={flag.key} className="p-4 rounded-2xl border border-bone bg-surface-3 flex justify-between items-center">

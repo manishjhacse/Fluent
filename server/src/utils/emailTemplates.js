@@ -85,7 +85,7 @@ export function welcome(user) {
     label: 'GETTING STARTED', title: 'Welcome to Fluent.',
     intro: greet(user) + 'your account is ready. You have 5 free credits to practice for your next interview.',
     rows: [['Resume analysis', '1 credit'], ['Easy or medium interview, up to 20 minutes', '2 credits'], ['Hard interview or any session over 20 minutes', '3 credits']],
-    note: 'You can use all five credits for a resume analysis and two 20-minute interviews on medium difficulty. Revisit your reports for free anytime.',
+    note: 'You can use all five credits for a resume analysis and two 20-minute interviews on medium difficulty. Try the demo checkout once for 5 extra credits. No money is charged.',
     action: ['Open dashboard', '/dashboard'],
   });
 }
@@ -118,12 +118,12 @@ export function passwordChanged(user) {
 
 export function receipt(user, credits, amount, paymentId) {
   return render({
-    tag: 'payment', subject: 'Your Fluent payment receipt',
-    preview: 'Payment received. Your credits are ready to use.',
-    label: 'PAYMENT RECEIPT', title: 'Payment received',
+    tag: 'payment', subject: 'Your Fluent demo credits',
+    preview: 'Your test payment is complete. No money was charged.',
+    label: 'TEST MODE', title: 'Demo credits added',
     intro: greet(user) + 'we’ve added ' + credits + (credits === 1 ? ' credit' : ' credits') + ' to your Fluent account.',
-    rows: [['Credits added', credits], ['Price per credit', money(UNIT_PAISE / 100)], ...(paymentId ? [['Payment ID', paymentId]] : []), ['Total paid', money(amount)]],
-    note: 'Your credits never expire. This was a one-time purchase with no recurring charges.',
+    rows: [['Credits added', credits], ['Demo unit price', money(UNIT_PAISE / 100)], ...(paymentId ? [['Payment ID', paymentId]] : []), ['Simulated total', money(amount)]],
+    note: 'No money was charged. This completes your one-time demo top-up. Fluent is a personal project and does not sell credits.',
     action: ['View billing history', '/dashboard/billing'],
   });
 }

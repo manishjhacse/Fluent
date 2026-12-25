@@ -12,7 +12,7 @@ export const getAdminStats = catchAsync(async (req, res, next) => {
   // 1) Totals counts
   const totalUsers = await User.countDocuments({ role: 'student' });
   const totalInterviews = await Interview.countDocuments();
-  const successfulPayments = await Payment.find({ status: 'success' });
+  const successfulPayments = await Payment.find({ status: 'success', planType: { $ne: 'demo' } });
   
   // Calculate total revenue
   const totalRevenue = successfulPayments.reduce((sum, pay) => sum + pay.amount, 0);
@@ -23,7 +23,7 @@ export const getAdminStats = catchAsync(async (req, res, next) => {
     credits: successfulPayments.reduce((sum, p) => sum + (p.credits || 0), 0),
   };
   const revenueTimeline = await Payment.aggregate([
-    { $match: { status: 'success' } },
+    { $match: { status: 'success', planType: { $ne: 'demo' } } },
     { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Kolkata' } },
       revenue: { $sum: '$amount' }, buyers: { $addToSet: '$userId' } } },
     { $sort: { _id: 1 } },

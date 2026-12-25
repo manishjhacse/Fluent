@@ -9,6 +9,7 @@ import api from '../../../services/api.js';
 import toast from '../../../components/Toaster.js';
 import Editor, { loader } from '@monaco-editor/react';
 import { AudioLines, Video, VideoOff, Mic, MicOff, PhoneOff, Pause, Play, Volume2, Square, Captions, ArrowRight, Clock3, UserRound, Keyboard } from 'lucide-react';
+import { vocabulary, bestTranscript } from './speech.mjs';
 import { useCamera, useQuestionVoice } from './callMedia';
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
@@ -114,7 +115,7 @@ export default function InterviewArena() {
   const confidenceCountRef = useRef(0);
 
   // ── Speech recognition ─────────────────────────────────────────────────
-  const startSpeechRecording = () => {
+  const startSpeechRecording = (useHints = true) => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (recognitionRef.current) return;
     if (!SR) { setMicError('Speech recognition unavailable. Type below or try Chrome or Edge.'); return; }
@@ -128,6 +129,14 @@ export default function InterviewArena() {
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = speechLocale;
+    recognition.maxAlternatives = 5;
+    const terms = vocabulary([interview?.role, activeQuestion?.text, ...(activeQuestion?.expectedTopics || [])].join(' '));
+    // Phrase hints are optional and unsupported by some recognition engines.
+    if (useHints && 'phrases' in recognition && window.SpeechRecognitionPhrase && terms.size) {
+      try {
+        recognition.phrases = [...terms].map(term => new window.SpeechRecognitionPhrase(term, 2));
+      } catch { /* Use ordinary recognition when hints aren't available. */ }
+    }
 
     recognition.onstart = () => {
       if (recognitionRef.current !== recognition) return;
@@ -148,9 +157,10 @@ export default function InterviewArena() {
       let partial = "";
       for (let i = 0; i < event.results.length; ++i) {
         if (event.results[i].isFinal) {
-          final += ' ' + event.results[i][0].transcript.trim();
+          const chosen = bestTranscript(event.results[i], terms);
+          final += ' ' + chosen.transcript.trim();
           if (i < event.resultIndex) continue;
-          const conf = event.results[i][0].confidence;
+          const conf = chosen.confidence;
           if (conf > 0) {
             confidenceSumRef.current += conf; confidenceCountRef.current += 1;
             setSpeechConfidence(Math.round((confidenceSumRef.current / confidenceCountRef.current) * 100));
@@ -158,7 +168,7 @@ export default function InterviewArena() {
         } else partial += ' ' + event.results[i][0].transcript.trim();
       }
       const confirmed = (prefix + final).trim();
-      draft = (confirmed + partial).trim();
+      if (final.trim() || partial.trim()) draft = (confirmed + partial).trim();
       setTextAnswer(confirmed);
       setInterim(partial);
       if (final || partial) setWasVoiceAnswer(true);
@@ -175,13 +185,27 @@ export default function InterviewArena() {
     };
     recognition.onerror = e => {
       if (recognitionRef.current !== recognition) return;
+      if (useHints && e.error === 'phrases-not-supported') {
+        // Restart without experimental phrase hints through the regular handlers.
+        recognitionRef.current = null;
+        cleanupSpeech();
+        setIsRecording(false);
+        startSpeechRecording(false);
+        return;
+      }
       setMicError(e.error === 'language-not-supported' ? 'This browser does not support that English variant. Choose another or type below.'
         : e.error === 'no-speech' ? 'No speech detected. Try again or type below.'
         : 'Microphone or transcription unavailable. Check permissions and connection, or type below.');
       recognition.onend();
     };
     recognitionRef.current = recognition;
-    try { recognition.start(); } catch { recognition.onerror({ error: 'start' }); }
+    const start = () => {
+      if (recognitionRef.current !== recognition) return;
+      try { recognition.start(); } catch { recognition.onerror({ error: 'start' }); }
+    };
+    // Leave a short gap so the speaker tail is not transcribed as the answer.
+    if (voice.speaking) setTimeout(start, 300);
+    else start();
   };
 
   const stopSpeech = () => {
@@ -190,7 +214,7 @@ export default function InterviewArena() {
     setMicBusy(true);
     try { mic.stop(); } catch { mic.onend(); }
     // Keep the latest interim words if the browser never sends a final result.
-    setTimeout(() => { if (recognitionRef.current === mic) mic.onend(); }, 1800);
+    setTimeout(() => { if (recognitionRef.current === mic) mic.onend(); }, 3500);
   };
   const cleanupSpeech = () => {
     if (durationTimerRef.current) { clearInterval(durationTimerRef.current); durationTimerRef.current = null; }
@@ -426,7 +450,7 @@ export default function InterviewArena() {
   const showQuestion = captions || isCoding || voice.error;
   const controls = <div className="tools">
     {!isCoding && <button className={isRecording ? 'live' : 'primary'} disabled={busy || micBusy || isPaused || timeLeft === 0}
-      onClick={isRecording ? stopSpeech : startSpeechRecording}>
+      onClick={isRecording ? stopSpeech : () => startSpeechRecording()}>
       {isRecording ? <Square/> : <Mic/>}{micBusy ? 'Please wait…' : isRecording ? 'Stop speaking' : 'Speak'}
     </button>}
     {cameraButton}

@@ -14,16 +14,15 @@ const exercises = [
   'Write a function that returns the length of the longest substring without repeated characters.',
 ];
 
-export function fallbackQuestion({ type, countIndex: i, role, projects, skills, previousQuestionsAndAnswers: history }) {
+export function fallbackQuestion({ type, countIndex: i, role, projects, skills }) {
   const kind = questionKind(type, i);
   const project = projects?.find(p => p.title?.trim())?.title.trim().slice(0, 80);
   const topic = skills?.[0] || 'a tool you use often';
-  const previous = history?.at(-1);
   const prompts = [
     project ? `What was one decision you made on ${project} that relates to the ${role} role?` :
       `Which project best shows your readiness for the ${role} role, and what did you contribute?`,
     `A recent change has slowed down a feature you own as a ${role}. How would you isolate the cause?`,
-    previous?.type === 'coding' && previous.answer ? 'If the input size grew a hundredfold, what would you change about your approach to the last problem?' :
+    type === 'hybrid' ? 'A release is due today and a customer reports an intermittent failure. How would you decide whether to ship?' :
       `What trade-off have you faced when working with ${topic}?`,
     'Tell me about a time feedback changed a technical decision you made. What happened next?',
     type === 'hybrid' ? 'Tell me about a time you had to explain a technical trade-off to a teammate. How did you reach a decision?' :
@@ -45,5 +44,30 @@ export function validateQuestion(question, kind) {
     expectedTopics: Array.isArray(question.expectedTopics) ? question.expectedTopics.filter(t => typeof t === 'string') : [],
     codeSnippet: coding && typeof question.codeSnippet === 'string' ? question.codeSnippet : '',
     codeLanguage: coding ? question.codeLanguage || 'javascript' : '',
+  };
+}
+
+export function planTurn(kind, index, history) {
+  const previous = history.at(-1);
+  const answer = previous?.answer?.trim();
+  // Only the immediately preceding answer can be probed. Never chain probes.
+  const canProbe = kind !== 'coding' && index > 0 && index < 4 &&
+    !previous?.isFollowUp && Boolean(answer && answer.length >= 24);
+  const focus = [
+    'Open with a project, experience or responsibility relevant to the role.',
+    'Assess a core role-specific skill with a practical problem.',
+    'Explore a new technical decision or debugging scenario.',
+    'Assess problem solving under constraints or collaboration.',
+    'Explore ownership, communication or a delivery decision.',
+    'Close with a different applied skill or a realistic design trade-off.',
+  ][index];
+  return {
+    focus, canProbe,
+    transcript: history.map((qa, i) => {
+      if (canProbe && i === history.length - 1) {
+        return 'Last question: ' + qa.question + '\nMost recent answer: ' + answer.slice(0, 1800);
+      }
+      return 'Already covered, avoid: ' + (qa.topics?.slice(0, 4).join(', ') || qa.question);
+    }).join('\n'),
   };
 }

@@ -182,7 +182,7 @@ export default function InterviewSetup() {
 
     const credits = subscription?.creditsRemaining ?? subscription?.credits ?? 0;
     if (credits < cost) {
-      toast.error('Not enough credits', 'Please purchase more credits to continue.');
+      toast.error('Not enough credits', 'Check Billing for your one-time demo top-up. Real purchases are unavailable.');
       router.push('/dashboard/billing');
       return;
     }
