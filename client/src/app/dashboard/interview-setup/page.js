@@ -30,15 +30,15 @@ const LEVELS = [
 ];
 
 const TYPES = [
-  { value: 'conceptual', label: 'Conceptual', desc: 'Behavioral, STAR method, system intuition' },
-  { value: 'coding', label: 'Coding', desc: 'Algorithms, data structures, live code editor' },
-  { value: 'hybrid', label: 'Hybrid', desc: 'Alternate discussion and coding, starting with discussion' },
+  { value: 'conceptual', label: 'Conceptual', desc: 'Experience, technical decisions and teamwork' },
+  { value: 'coding', label: 'Coding', desc: '3–5 hands-on exercises in the code editor' },
+  { value: 'hybrid', label: 'Hybrid', desc: 'Discussion questions and 2 coding exercises' },
 ];
 
 const DIFFICULTIES = [
-  { value: 'easy', label: 'Easy · 2 credits', time: '15 min', questions: 5, desc: 'Warm up, no pressure' },
-  { value: 'medium', label: 'Medium · 2 credits', time: '20 min', questions: 6, desc: 'Standard interview pace' },
-  { value: 'hard', label: 'Hard · 3 credits', time: '30 min', questions: 6, desc: 'High-stakes, uncompromising' },
+  { value: 'easy', label: 'Easy · 2 credits', time: '20 min', exercises: 3, questions: 7, desc: 'Core skills and straightforward examples' },
+  { value: 'medium', label: 'Medium · 2 credits', time: '30 min', exercises: 4, questions: 7, desc: 'Applied skills and real decisions' },
+  { value: 'hard', label: 'Hard · 3 credits', time: '45 min', exercises: 5, questions: 10, desc: 'Complex scenarios and trade-offs' },
 ];
 
 const COMPANIES = [
@@ -115,7 +115,7 @@ function SessionPreview({ config }) {
           { label: 'Format', value: type?.label || '—' },
           { label: 'Difficulty', value: difficulty?.label || '—' },
           { label: 'Duration', value: difficulty?.time || '—' },
-          { label: 'Questions', value: difficulty ? `${difficulty.questions} questions` : '—' },
+          { label: 'Questions', value: difficulty ? `${config.type === 'coding' ? difficulty.exercises : difficulty.questions} questions` : '—' },
           { label: 'Company', value: config.company ? COMPANIES.find((c) => c.value === config.company)?.label || config.company : '—' },
         ].map(({ label, value }) => (
           <div key={label} className="flex justify-between items-center">
@@ -130,11 +130,23 @@ function SessionPreview({ config }) {
       {/* Divider */}
       <div className="h-px bg-white/[0.06] mb-6" />
 
-      {/* Description */}
-      {config.role && config.difficulty && (
-        <p className="text-[12px] text-white/70 leading-[1.7]">
-          {difficulty?.desc} — tailored for a {config.level || 'mid-level'} {config.role} role.
-        </p>
+      {config.type && (
+        <div className="text-sm leading-relaxed text-white/80">
+          <p className="font-semibold text-white mb-2">What to expect</p>
+          {config.type === 'coding' ? 'Solve one problem at a time. Submit your code for review in the final report.' : (
+            <ol className="space-y-2">
+              <li>1–3 · Introductions, projects and experience</li>
+              {!difficulty ? <li>Choose a difficulty to see the remaining rounds.</li> : difficulty.questions === 7 ? <>
+                <li>4–6 · {config.type === 'hybrid' ? 'Two coding tasks with a technical discussion in between' : 'Technical skills and problem solving'}</li>
+                <li>7 · Teamwork and feedback</li>
+              </> : <>
+              <li>4–8 · {config.type === 'hybrid' ? 'Technical discussion and two coding tasks' : 'Technical skills and decision-making'}</li>
+              <li>9–10 · Workplace scenarios and teamwork</li>
+              </>}
+            </ol>
+          )}
+          <p className="mt-4 text-xs text-white/70">Fluent uses your latest analysed resume and profile when available. Without work experience, you can draw on coursework and personal projects.</p>
+        </div>
       )}
     </div>
   );
@@ -195,7 +207,6 @@ export default function InterviewSetup() {
         type: config.type,
         difficulty: config.difficulty,
         companyType: config.company || 'General',
-        duration: config.difficulty === 'easy' ? 15 : config.difficulty === 'hard' ? 30 : 20,
         voiceEnabled,
       };
       const res = await api.post('/interviews', payload);
@@ -301,9 +312,9 @@ export default function InterviewSetup() {
             </Section>
 
             {/* Difficulty */}
-            <Section title="Difficulty level" subtitle="Credits are deducted when you create the session, before the camera check.">
+            <Section title="Difficulty level" subtitle="Credits are deducted before the camera check, even if you leave early. The timer runs continuously from first join.">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {DIFFICULTIES.map(({ value, label, time, questions, desc }) => (
+                {DIFFICULTIES.map(({ value, label, time, exercises, questions, desc }) => (
                   <button
                     key={value}
                     type="button"
@@ -318,7 +329,7 @@ export default function InterviewSetup() {
                     <p className="text-[12px] text-steel mb-2">{desc}</p>
                     <div className="flex gap-1.5 items-center">
                       <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full bg-surface-3 text-steel border border-bone-dark">{time}</span>
-                      <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full bg-surface-3 text-steel border border-bone-dark">{questions}Q</span>
+                      <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full bg-surface-3 text-steel border border-bone-dark">{config.type === 'coding' ? exercises : questions}Q</span>
                     </div>
                   </button>
                 ))}

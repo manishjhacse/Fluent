@@ -10,7 +10,7 @@ export function interviewPrice(difficulty, duration) {
       !Number.isSafeInteger(duration) || duration < 1 || duration > 1440) {
     throw new CustomError('Invalid difficulty or interview length.', 400);
   }
-  return difficulty === 'hard' || duration > 20 ? 3 : 2;
+  return difficulty === 'hard' || duration > 30 ? 3 : 2;
 }
 
 // Check and reserve in one MongoDB write, including concurrent requests.

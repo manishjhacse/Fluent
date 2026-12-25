@@ -1,5 +1,7 @@
 'use client';
 
+import { useInterviewExpiry } from '@/services/useInterviewExpiry';
+
 import { scheduleLoad } from '@/services/scheduleLoad';
 
 import React, { useEffect, useState, useCallback } from 'react';
@@ -29,10 +31,12 @@ export default function ReportsVault() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
 
+  const [serverNow, setServerNow] = useState(null);
   const fetchReports = useCallback(async () => {
     try {
       const res = await api.get('/interviews/history?limit=50');
       if (res.data?.data?.interviews) {
+        setServerNow(res.data.data.serverNow);
         setSessions(res.data.data.interviews);
       }
     } catch {
@@ -41,6 +45,8 @@ export default function ReportsVault() {
       setLoading(false);
     }
   }, []);
+
+  useInterviewExpiry(sessions, serverNow, fetchReports);
 
   useEffect(() => {
     if (!authLoading) {
@@ -160,6 +166,7 @@ export default function ReportsVault() {
               >
                 <option value="all" className="bg-white text-navy">All Statuses</option>
                 <option value="completed" className="bg-white text-navy">Completed</option>
+                <option value="stopped" className="bg-white text-navy">Stopped</option>
                 <option value="active" className="bg-white text-navy">Active</option>
               </select>
             </div>
@@ -169,19 +176,20 @@ export default function ReportsVault() {
           {filtered.length > 0 ? (
             <div className="flex flex-col gap-3">
               {filtered.map((session) => {
-                const score = session.overallScore ?? session.score ?? 0;
-                const isCompleted = session.status === 'completed';
-                const statusBadgeClasses = isCompleted
+                const score = session.overallScore ?? session.score;
+                const hasReport = ['completed', 'stopped'].includes(session.status);
+                const statusBadgeClasses = session.status === 'completed'
                   ? 'bg-success-light text-success border border-success-pale'
                   : session.status === 'active'
                     ? 'bg-warning-light text-warning border border-warning-pale'
                     : 'bg-surface-3 text-steel border border-bone-dark';
-                const statusLabel = isCompleted ? 'Completed' : session.status === 'active' ? 'In Progress' : 'Scheduled';
+                const statusLabel = session.status === 'stopped' ? `Stopped · ${session.answeredQuestions}/${session.totalQuestions} answered`
+                  : session.status === 'active' ? 'Rejoin' : hasReport ? 'Completed' : 'Scheduled';
 
                 return (
                   <Link
                     key={session._id}
-                    href={isCompleted ? `/reports/${session._id}` : `/interview/${session._id}`}
+                    href={hasReport ? `/reports/${session._id}` : `/interview/${session._id}`}
                     className="no-underline block"
                   >
                     <div className="report-entry flex items-center justify-between gap-4 p-5 rounded-2xl border border-bone bg-white transition-all duration-150 cursor-pointer hover:bg-surface-3 hover:border-bone-dark flex-wrap">
@@ -189,15 +197,15 @@ export default function ReportsVault() {
                         {/* Score Circle */}
                         <div
                           className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 border ${
-                            isCompleted ? '' : 'bg-surface-3 border-bone'
+                            Number.isFinite(score) ? '' : 'bg-surface-3 border-bone'
                           }`}
-                          style={isCompleted ? { backgroundColor: `color-mix(in srgb, ${scoreColor(score)} 8%, transparent)`, borderColor: scoreColor(score) } : undefined}
+                          style={Number.isFinite(score) ? { backgroundColor: `color-mix(in srgb, ${scoreColor(score)} 8%, transparent)`, borderColor: scoreColor(score) } : undefined}
                         >
-                          {isCompleted ? (
+                          {Number.isFinite(score) ? (
                             <span className={`font-mono text-[14px] font-semibold ${scoreTextClass(score)}`}>
                               {score}
                             </span>
-                          ) : (
+                          ) : hasReport ? <span>&mdash;</span> : (
                             <div className="w-2.5 h-2.5 rounded-full bg-cobalt" />
                           )}
                         </div>
@@ -219,7 +227,7 @@ export default function ReportsVault() {
                         </span>
 
                         <div className="flex items-center gap-1.5 text-[12px] font-semibold text-cobalt">
-                          {isCompleted ? 'View Scorecard' : 'Continue'}
+                          {hasReport ? 'View Scorecard' : session.status === 'active' ? 'Rejoin interview' : 'Start interview'}
                           <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
                             <path d="M4 2L10 7L4 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                           </svg>

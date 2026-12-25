@@ -1,7 +1,8 @@
-import { fallbackQuestion } from '../services/questionPlan.js';
+import { candidateContext } from '../services/interviewProfile.js';
+import { fallbackQuestion, sessionSize, sessionMinutes } from '../services/questionPlan.js';
 import { debit, restore, interviewPrice } from '../services/credits.js';
 import { publicFields, publicReport } from '../services/publicReport.js';
-import { startClock, changeClock, clockState, checkActive, gradeAnswer, gradedAnswers } from '../services/interviewSession.js';
+import { startClock, expireSessions, getMaxQuestions, includeStoppedResults, stoppedResult, clockState, checkActive, gradeAnswer, gradedAnswers } from '../services/interviewSession.js';
 import Interview from '../models/Interview.js';
 import Question from '../models/Question.js';
 import Answer from '../models/Answer.js';
@@ -19,14 +20,18 @@ import CustomError from '../utils/CustomError.js';
 import { catchAsync } from '../middleware/errorHandler.js';
 import crypto from 'crypto';
 
-// Question count is derived from difficulty level.
-// easy  → 5 questions
-// medium/hard → 6 questions
-const getMaxQuestions = (duration, difficulty) => {
-  const diff = String(difficulty || 'medium').toLowerCase();
-  if (diff === 'easy') return 5;
-  return 6;
-};
+// Preserve the original limit when resuming sessions created before the new format.
+
+async function interviewContext(userId, resumeId, role) {
+  const query = resumeId ? { _id: resumeId, userId } : { userId, parseStatus: 'done' };
+  const [resume, profile, skills] = await Promise.all([
+    resumeId === 'none' ? null : Resume.findOne(query).sort({ createdAt: -1 })
+      .select('skills experience projects +interviewSummary').lean(),
+    Profile.findOne({ userId }).select('projects experience').lean(),
+    Skill.find({ userId }).select('name').lean(),
+  ]);
+  return { selectedResumeId: resume?._id || null, candidate: candidateContext(resume, profile, skills.map(s => s.name), role) };
+}
 
 const computeGrade = (score) => {
   if (score >= 92) return 'A+';
@@ -161,8 +166,10 @@ const formatReportResponse = (reportDoc, answers = [], totalQuestionsCount = 0) 
 // ─── CREATE INTERVIEW ────────────────────────────────────────────────────────
 
 export const createInterview = catchAsync(async (req, res, next) => {
-  const { role, experienceLevel, difficulty, type, companyType, duration = difficulty === 'easy' ? 15 : difficulty === 'hard' ? 30 : 20, resumeId, voiceEnabled } = req.body;
+  const { role, experienceLevel, difficulty, type, companyType, resumeId, voiceEnabled } = req.body;
 
+  if (!['coding', 'hybrid', 'conceptual'].includes(type)) throw new CustomError('Choose a supported interview format.', 400);
+  const duration = sessionMinutes[difficulty];
   const cost = interviewPrice(difficulty, duration);
   const settings = await AdminSettings.findOne({ key: 'system_config' });
   if (settings?.featureFlags?.enableMaintenanceMode) {
@@ -172,23 +179,7 @@ export const createInterview = catchAsync(async (req, res, next) => {
     return next(new CustomError('AI interviews are currently disabled by administrator.', 403));
   }
 
-  let resumeText = '';
-  let selectedResumeId = null;
-
-  if (resumeId && resumeId !== 'none') {
-    const resume = await Resume.findOne({ _id: resumeId, userId: req.user._id });
-    if (resume) { resumeText = resume.extractedText; selectedResumeId = resume._id; }
-  } else if (!resumeId) {
-    const latestResume = await Resume.findOne({ userId: req.user._id }).sort({ createdAt: -1 });
-    if (latestResume) { resumeText = latestResume.extractedText; selectedResumeId = latestResume._id; }
-  }
-
-  const [profile, skillDocs] = await Promise.all([
-    Profile.findOne({ userId: req.user._id }),
-    Skill.find({ userId: req.user._id }),
-  ]);
-  const skills = skillDocs.map((s) => s.name);
-  const projects = profile?.projects || [];
+  const { candidate, selectedResumeId } = await interviewContext(req.user._id, resumeId, role);
   const resolvedCompanyType = companyType || 'General';
 
   const interview = new Interview({
@@ -200,7 +191,8 @@ export const createInterview = catchAsync(async (req, res, next) => {
     difficulty,
     type,
     companyType: resolvedCompanyType,
-    duration: duration || 30,
+    duration,
+    questionCount: sessionSize(type, difficulty),
     status: 'pending',
   });
 
@@ -208,10 +200,10 @@ export const createInterview = catchAsync(async (req, res, next) => {
   await debit(req.user._id, cost);
   let savedQ;
   try {
-    const maxQuestions = getMaxQuestions(duration, difficulty);
+    const maxQuestions = getMaxQuestions(interview);
     const firstQuestion = await askQuestion({
       role, experienceLevel, difficulty, type, companyType: resolvedCompanyType,
-      resumeText, skills, projects, previousQuestionsAndAnswers: [],
+      ...candidate, previousQuestionsAndAnswers: [],
       countIndex: 0, totalQuestions: maxQuestions,
     });
     const firstName = req.user.name?.trim().split(/\s+/)[0];
@@ -220,6 +212,7 @@ export const createInterview = catchAsync(async (req, res, next) => {
     savedQ = await Question.create({
       interviewId: interview._id,
       text: firstQuestion.text,
+      stage: firstQuestion.stage,
       type: firstQuestion.type || 'conceptual',
       expectedTopics: firstQuestion.expectedTopics || [],
       codeSnippet: firstQuestion.codeSnippet || '',
@@ -250,6 +243,7 @@ export const createInterview = catchAsync(async (req, res, next) => {
       questions: [{
         _id: savedQ._id,
         text: savedQ.text,
+        stage: savedQ.stage,
         type: savedQ.type,
         codeSnippet: savedQ.codeSnippet,
         codeLanguage: savedQ.codeLanguage,
@@ -272,7 +266,7 @@ export const startInterview = catchAsync(async (req, res, next) => {
     Question.find({ interviewId: id }).sort({ order: 1 }),
     Answer.find({ interviewId: id }),
   ]);
-  const max = getMaxQuestions(interview.duration, interview.difficulty);
+  const max = getMaxQuestions(interview);
   if (interview.status === 'active' && clockState(interview).remainingMs > 0 &&
       interview.currentQuestionIndex < max && questions.length === interview.currentQuestionIndex && answers.length) {
     questions.push(await nextFor(interview, id, req.user._id, max));
@@ -282,10 +276,10 @@ export const startInterview = catchAsync(async (req, res, next) => {
 
 export const sessionClock = catchAsync(async (req, res, next) => {
   const action = req.body?.action || 'sync';
-  if (!['sync', 'pause', 'resume'].includes(action)) return next(new CustomError('Invalid clock action.', 400));
+  if (action !== 'sync') return next(new CustomError('Invalid clock action.', 400));
   const session = await Interview.findOne({ _id: req.params.id, userId: req.user._id });
   if (!session || session.status === 'pending') return next(new CustomError('Session not started.', 404));
-  const updated = await changeClock(await startClock(session), action);
+  const updated = await startClock(session);
   res.status(200).json({ status: 'success', data: clockState(updated) });
 });
 
@@ -310,14 +304,11 @@ function nextFor(interview, interviewId, userId, maxQuestions) {
 }
 
 async function generateNext(interview, interviewId, userId, maxQuestions) {
-    const [resume, profile, skillDocs, pastQuestions, pastAnswers] = await Promise.all([
-      interview.resumeId ? Resume.findOne({ _id: interview.resumeId, userId }) : null,
-      Profile.findOne({ userId: userId }),
-      Skill.find({ userId: userId }),
+    const [{ candidate }, pastQuestions, pastAnswers] = await Promise.all([
+      interviewContext(userId, interview.resumeId || 'none', interview.role),
       Question.find({ interviewId }).sort({ order: 1 }),
       Answer.find({ interviewId }),
     ]);
-    const resumeText = resume?.extractedText || '';
 
     const previousQA = pastQuestions.map(q => {
       const ans = pastAnswers.find(a => a.questionId.toString() === q._id.toString());
@@ -333,9 +324,7 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
         difficulty: interview.difficulty,
         type: interview.type,
         companyType: interview.companyType,
-        resumeText,
-        skills: skillDocs.map(s => s.name),
-        projects: profile?.projects || [],
+        ...candidate,
         previousQuestionsAndAnswers: previousQA,
         countIndex: interview.currentQuestionIndex,
         totalQuestions: maxQuestions,
@@ -346,6 +335,7 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
       { $setOnInsert: {
       interviewId,
       text: nextQData.text,
+      stage: nextQData.stage,
       isFollowUp: nextQData.isFollowUp === true,
       type: nextQData.type || 'conceptual',
       expectedTopics: nextQData.expectedTopics || [],
@@ -397,24 +387,29 @@ export const submitAnswer = catchAsync(async (req, res, next) => {
     evaluation: { score: null, feedback: isSkipped ? 'Question skipped.' : 'Evaluation pending.' },
   });
   if (!isSkipped) {
-    gradeAnswer(answer, question, interview.role).catch(err => console.error('Saving evaluation failed:', err.message));
+    gradeAnswer(answer, question, interview).catch(err => console.error('Saving evaluation failed:', err.message));
   }
 
   interview.currentQuestionIndex += 1;
   await interview.save();
 
-  const maxQuestions = getMaxQuestions(interview.duration || 20, interview.difficulty);
-  const nextQuestion = interview.currentQuestionIndex < maxQuestions && !req.body.finish
+  const maxQuestions = getMaxQuestions(interview);
+  if (interview.currentQuestionIndex >= maxQuestions) {
+    await completeInterview(interview);
+  }
+  const nextQuestion = interview.status === 'active' && clockState(interview).remainingMs > 0 && !req.body.finish
     ? await nextFor(interview, interviewId, req.user._id, maxQuestions) : null;
 
+  const clock = clockState(interview);
   res.status(200).json({
     status: 'success',
     data: {
-      answer,
+      answer, clock,
       currentQuestionIndex: interview.currentQuestionIndex,
       nextQuestion: nextQuestion ? {
         _id: nextQuestion._id,
         text: nextQuestion.text,
+        stage: nextQuestion.stage,
         type: nextQuestion.type,
         codeSnippet: nextQuestion.codeSnippet,
         codeLanguage: nextQuestion.codeLanguage,
@@ -437,12 +432,36 @@ export const endInterview = catchAsync(async (req, res, next) => {
     return res.status(200).json({ status: 'success', data: { report } });
   }
 
-  const answers = await gradedAnswers(interviewId, interview.role);
+  if (interview.status === 'pending') return next(new CustomError('Session not started.', 409));
+  if (interview.status === 'stopped') {
+    return res.json({ status: 'success', data: { interview } });
+  }
+  const expired = !clockState(interview).remainingMs;
+  if (expired || interview.currentQuestionIndex < getMaxQuestions(interview)) {
+    const stopped = await Interview.findOneAndUpdate(
+      { _id: interviewId, userId: req.user._id, status: 'active' },
+      { $set: { status: 'stopped', stopReason: expired ? 'expired' : 'early' } }, { new: true }
+    );
+    return res.json({ status: 'success', data: { interview: stopped } });
+  }
+
+  const report = await completeInterview(interview);
+  res.status(200).json({ status: 'success', data: { report, interview } });
+});
+
+// Finalize on the last submission even if the browser closes before calling /end.
+async function completeInterview(interview) {
+  const { _id: interviewId, userId } = interview;
+  const allottedMs = interview.duration * 60000;
+  const usedMs = interview.expiresAt
+    ? Math.max(0, allottedMs - clockState(interview).remainingMs)
+    : 0;
   const completed = await Interview.findOneAndUpdate(
     { _id: interviewId, status: 'active' }, { $set: { status: 'completed' } }, { new: true }
   );
-  if (!completed) return next(new CustomError('This interview is no longer active.', 409));
+  if (!completed) throw new CustomError('This interview is no longer active.', 409);
   interview.status = 'completed';
+  const answers = await gradedAnswers(interviewId, interview);
   const transcript = answers.map(ans => ({
     questionText: ans.questionId?.text || '',
     userAnswer: ans.userAnswer,
@@ -469,7 +488,7 @@ export const endInterview = catchAsync(async (req, res, next) => {
 
   const report = await Report.create({
     interviewId,
-    userId: req.user._id,
+    userId,
     role: interview.role,
     experienceLevel: interview.experienceLevel,
     interviewType: interview.type,
@@ -480,10 +499,10 @@ export const endInterview = catchAsync(async (req, res, next) => {
   });
 
   // Update Analytics
-  let analytics = await Analytics.findOne({ userId: req.user._id });
+  let analytics = await Analytics.findOne({ userId });
   if (!analytics) {
     analytics = await Analytics.create({
-      userId: req.user._id,
+      userId,
       weeklyProgress: [],
       monthlyProgress: [],
       skillsTracking: [],
@@ -492,7 +511,7 @@ export const endInterview = catchAsync(async (req, res, next) => {
 
   const totalOld = analytics.totalInterviews;
   analytics.totalInterviews += 1;
-  analytics.practiceHours = parseFloat((analytics.practiceHours + (interview.duration || 30) / 60).toFixed(2));
+  analytics.practiceHours = Number(((analytics.practiceHours || 0) + usedMs / 3600000).toFixed(2));
   analytics.averageScore = totalOld === 0
     ? report.overallScore
     : Math.round(((analytics.averageScore * totalOld) + report.overallScore) / analytics.totalInterviews);
@@ -548,39 +567,40 @@ export const endInterview = catchAsync(async (req, res, next) => {
   await analytics.save();
 
   // Achievements
-  const existingTitles = (await Achievement.find({ userId: req.user._id })).map(a => a.title);
+  const existingTitles = (await Achievement.find({ userId })).map(a => a.title);
   const toCreate = [];
 
   if (!existingTitles.includes('First Step')) {
-    toCreate.push({ userId: req.user._id, title: 'First Step', description: 'Completed your first mock interview.', badgeIcon: 'Award' });
+    toCreate.push({ userId, title: 'First Step', description: 'Completed your first mock interview.', badgeIcon: 'Award' });
   }
   if (report.overallScore >= 90 && !existingTitles.includes('Elite Scholar')) {
-    toCreate.push({ userId: req.user._id, title: 'Elite Scholar', description: 'Scored 90%+ on a mock interview.', badgeIcon: 'Trophy' });
+    toCreate.push({ userId, title: 'Elite Scholar', description: 'Scored 90%+ on a mock interview.', badgeIcon: 'Trophy' });
   }
   if (analytics?.interviewStreak >= 3 && report.overallScore >= 70 && !existingTitles.includes('Streak Master')) {
-    toCreate.push({ userId: req.user._id, title: 'Streak Master', description: '3-day practice streak with high scores.', badgeIcon: 'Zap' });
+    toCreate.push({ userId, title: 'Streak Master', description: '3-day practice streak with high scores.', badgeIcon: 'Zap' });
   }
-  const uniqueRoles = await Interview.distinct('role', { userId: req.user._id, status: 'completed' });
+  const uniqueRoles = await Interview.distinct('role', { userId, status: 'completed' });
   if (uniqueRoles.length >= 3 && !existingTitles.includes('Polymath')) {
-    toCreate.push({ userId: req.user._id, title: 'Polymath', description: 'Practiced interviews across 3+ distinct roles.', badgeIcon: 'Star' });
+    toCreate.push({ userId, title: 'Polymath', description: 'Practiced interviews across 3+ distinct roles.', badgeIcon: 'Star' });
   }
 
   if (toCreate.length > 0) {
     const newAchievements = await Achievement.insertMany(toCreate);
     await Notification.insertMany(newAchievements.map(a => ({
-      userId: req.user._id,
+      userId,
       title: 'Achievement Unlocked! 🏆',
       message: `You earned the "${a.title}" badge!`,
       type: 'success',
     })));
   }
 
-  res.status(200).json({ status: 'success', data: { report, interview } });
-});
+  return report;
+}
 
 // ─── GET HISTORY ──────────────────────────────────────────────────────────────
 
 export const getInterviewHistory = catchAsync(async (req, res) => {
+  await expireSessions(req.user._id);
   const { page = 1, limit = 10 } = req.query;
   const skip = (Number(page) - 1) * Number(limit);
   const [interviews, total] = await Promise.all([
@@ -599,13 +619,15 @@ export const getInterviewHistory = catchAsync(async (req, res) => {
     overallScore: scoreMap.get(i._id.toString()) ?? null,
   }));
 
-  res.status(200).json({ status: 'success', results: enriched.length, total, data: { interviews: enriched } });
+  await includeStoppedResults(enriched);
+  res.status(200).json({ status: 'success', results: enriched.length, total, data: { interviews: enriched, serverNow: Date.now() } });
 });
 
 // ─── GET REPORT ───────────────────────────────────────────────────────────────
 
 export const getInterviewReport = catchAsync(async (req, res, next) => {
   const { id } = req.params;
+  await expireSessions(req.user._id);
   const interview = await Interview.findById(id);
   if (!interview) {
     return next(new CustomError('Interview session not found.', 404));
@@ -614,12 +636,21 @@ export const getInterviewReport = catchAsync(async (req, res, next) => {
     return next(new CustomError('You are not authorized to view this report.', 403));
   }
 
+  if (interview.status === 'stopped') {
+    const answers = await gradedAnswers(id, interview);
+    const report = {
+      status: 'stopped', role: interview.role, stopReason: interview.stopReason,
+      ...stoppedResult(interview, answers),
+    };
+    return res.json({ status: 'success', data: { report, answers: answers.map(formatAnswerResponse) } });
+  }
+
   if (interview.status !== 'completed') {
     return next(new CustomError('Finish the interview before viewing its report.', 409));
   }
 
   let report = await Report.findOne({ interviewId: id }).populate('userId', 'name');
-  const answers = await gradedAnswers(id, interview.role);
+  const answers = await gradedAnswers(id, interview);
   const totalQuestionsCount = await Question.countDocuments({ interviewId: id });
 
   if (!report) {

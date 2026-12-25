@@ -8,7 +8,7 @@ import { useAuth } from '../../../context/AuthContext.js';
 import api from '../../../services/api.js';
 import toast from '../../../components/Toaster.js';
 import Editor, { loader } from '@monaco-editor/react';
-import { AudioLines, Video, VideoOff, Mic, MicOff, PhoneOff, Pause, Play, Volume2, Square, Captions, ArrowRight, Clock3, UserRound, Keyboard } from 'lucide-react';
+import { AudioLines, Video, VideoOff, Mic, MicOff, PhoneOff, Volume2, Square, Captions, ArrowRight, Clock3, UserRound, Keyboard } from 'lucide-react';
 import { vocabulary, bestTranscript } from './speech.mjs';
 import { useCamera, useQuestionVoice } from './callMedia';
 
@@ -80,13 +80,11 @@ export default function InterviewArena() {
   }, [answerMode, plainEditor, monacoStatus]);
 
   const [timeLeft, setTimeLeft] = useState(null);
-  const [clockBusy, setClockBusy] = useState(false);
   const [totalQuestions, setTotalQuestions] = useState(0);
   const deadline = useRef(null);
   const clockRequest = useRef(0);
   const expired = useRef(false);
   const [totalTime, setTotalTime] = useState(1800);
-  const [isPaused, setIsPaused] = useState(false);
   const [joined, setJoined] = useState(false);
   const [captions, setCaptions] = useState(true);
   const [interim, setInterim] = useState('');
@@ -94,7 +92,6 @@ export default function InterviewArena() {
   const [micError, setMicError] = useState('');
   const [speechLocale, setSpeechLocale] = useState('en-IN');
   const { attach, ...camera } = useCamera();
-  const closeCamera = camera.close;
 
   const [answersLog, setAnswersLog] = useState({});
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
@@ -240,25 +237,21 @@ export default function InterviewArena() {
   }, []);
 
   const applyClock = useCallback(clock => {
-    if (clock.status === 'completed') {
+    if (['completed', 'stopped'].includes(clock.status)) {
       router.replace(`/reports/${interviewId}`);
       return;
     }
-    deadline.current = clock.paused ? null : performance.now() + clock.remainingMs;
-    setIsPaused(clock.paused);
+    deadline.current = performance.now() + clock.remainingMs;
     setTimeLeft(Math.ceil(clock.remainingMs / 1000));
   }, [router, interviewId]);
 
-  const syncClock = useCallback(async (action = 'sync') => {
+  const syncClock = useCallback(async () => {
     const version = ++clockRequest.current;
-    if (action !== 'sync') setClockBusy(true);
     try {
-      const { data } = await api.post(`/interviews/${interviewId}/clock`, { action });
+      const { data } = await api.post(`/interviews/${interviewId}/clock`, { action: 'sync' });
       if (version === clockRequest.current) applyClock(data.data);
     } catch {
-      if (action !== 'sync') toast.error('Could not update timer', 'Check your connection and try again.');
-    } finally {
-      if (action !== 'sync') setClockBusy(false);
+      // Keep counting down locally while offline.
     }
   }, [applyClock, interviewId]);
 
@@ -267,8 +260,8 @@ export default function InterviewArena() {
       const res = await api.post(`/interviews/${interviewId}/start`);
       if (res.data?.data) {
         const iv = res.data.data.interview;
-        if (iv?.status === 'completed') {
-          toast.info('Session already completed', 'Opening your scorecard...');
+        if (['completed', 'stopped'].includes(iv?.status)) {
+          toast.info('Session ended', 'Opening your scorecard...');
           router.replace(`/reports/${interviewId}`);
           return;
         }
@@ -297,9 +290,9 @@ export default function InterviewArena() {
     else if (joined && isAuthenticated && interviewId) return scheduleLoad(fetchInterview);
   }, [joined, isAuthenticated, authLoading, interviewId, router, fetchInterview]);
 
-  const busy = submittingAnswer || skippingQuestion || completingInterview || clockBusy;
+  const busy = submittingAnswer || skippingQuestion || completingInterview;
   useEffect(() => {
-    if (interview?.status !== 'active' || completingInterview || clockBusy) return;
+    if (interview?.status !== 'active' || completingInterview) return;
     const tick = () => {
       if (deadline.current !== null) setTimeLeft(Math.max(0, Math.ceil((deadline.current - performance.now()) / 1000)));
     };
@@ -312,19 +305,10 @@ export default function InterviewArena() {
       clearInterval(sync);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [interview?.status, syncClock, completingInterview, clockBusy]);
+  }, [interview?.status, syncClock, completingInterview]);
 
   const activeQuestion = questions[currentIndex];
-  const voice = useQuestionVoice(activeQuestion, interview?.voiceEnabled, busy || isPaused || isRecording || micBusy || timeLeft === 0);
-  useEffect(() => {
-    if (!isPaused) return;
-    const task = setTimeout(() => {
-      closeCamera();
-      if (recognitionRef.current) stopSpeech();
-    }, 0);
-    return () => clearTimeout(task);
-  }, [isPaused, closeCamera]);
-
+  const voice = useQuestionVoice(activeQuestion, interview?.voiceEnabled, busy || isRecording || micBusy || timeLeft === 0);
   // Actions
   const handleCompleteInterview = async (alreadySubmitted = false) => {
     const activeQ = questions[currentIndex];
@@ -336,7 +320,7 @@ export default function InterviewArena() {
     camera.close();
     setCompletingInterview(true);
     try {
-      const hasUnsaved = timeLeft > 0 && !isPaused && !alreadySubmitted && activeQ && !answersLog[activeQ._id] &&
+      const hasUnsaved = timeLeft > 0 && !alreadySubmitted && activeQ && !answersLog[activeQ._id] &&
         ((activeQ.type === 'coding' && codeAnswer.trim() && codeAnswer !== activeQ.codeSnippet) ||
          (activeQ.type !== 'coding' && textAnswer.trim()));
       if (hasUnsaved) {
@@ -349,7 +333,7 @@ export default function InterviewArena() {
         }
       }
       const res = await api.post(`/interviews/${interviewId}/end`);
-      if (res.data?.status === 'success') { toast.success('Session complete!', 'Generating your scorecard…'); router.push(`/reports/${interviewId}`); }
+      if (res.data?.status === 'success') { toast.info('Session ended', 'Opening your scorecard...'); router.push(`/reports/${interviewId}`); }
     } catch { toast.error('Failed to end session'); }
     finally { setCompletingInterview(false); }
   };
@@ -373,7 +357,9 @@ export default function InterviewArena() {
       if (res.data?.status === 'success') {
 
         setAnswersLog((p) => ({ ...p, [activeQ._id]: activeQ.type === 'coding' ? codeAnswer : textAnswer }));
-        const { nextQuestion } = res.data.data;
+        const { nextQuestion, clock } = res.data.data;
+        if (clock) applyClock(clock);
+        if (clock?.status === 'completed') return;
         if (nextQuestion) {
           setQuestions((p) => p.some((q) => q._id === nextQuestion._id) ? p : [...p, nextQuestion]);
           prepareQuestion(nextQuestion, interview.voiceEnabled); setCurrentIndex(res.data.data.currentQuestionIndex);
@@ -398,7 +384,9 @@ export default function InterviewArena() {
       if (res.data?.status === 'success') {
         toast.info('Question skipped');
         setAnswersLog((p) => ({ ...p, [activeQ._id]: '(Skipped)' }));
-        const { nextQuestion } = res.data.data;
+        const { nextQuestion, clock } = res.data.data;
+        if (clock) applyClock(clock);
+        if (clock?.status === 'completed') return;
         if (nextQuestion) { setQuestions((p) => p.some((q) => q._id === nextQuestion._id) ? p : [...p, nextQuestion]); prepareQuestion(nextQuestion, interview.voiceEnabled); setCurrentIndex(res.data.data.currentQuestionIndex); }
         else { await handleCompleteInterview(true); }
       }
@@ -426,6 +414,7 @@ export default function InterviewArena() {
       <section>
         <div className="eyebrow"><AudioLines/> Fluent · Video interview</div>
         <h1>Ready to join?</h1>
+        <p>Once you join, the timer keeps running even if you leave. Rejoin from your dashboard before time runs out. Only submitted answers are saved. Credits are used even if you leave early.</p>
         <p>Check your framing before you start. Your camera stays on this device.</p>
         <p>Your mic starts muted. When you speak, your browser may use an online service to transcribe your answer. Review it before sending.</p>
         {camera.error && <p className="notice" role="alert">{camera.error}</p>}
@@ -445,11 +434,14 @@ export default function InterviewArena() {
 
   const isFinal = currentIndex === totalQuestions - 1;
   const isCoding = activeQuestion?.type === 'coding';
+  const pacing = interview.type === 'hybrid' && [7, 10].includes(totalQuestions)
+    ? interview.duration / (isCoding ? 4 : 2 * (totalQuestions - 2))
+    : interview.duration / totalQuestions;
   const isAnswered = !!answersLog[activeQuestion?._id];
-  const locked = busy || isRecording || micBusy || isPaused || timeLeft === 0;
+  const locked = busy || isRecording || micBusy || timeLeft === 0;
   const showQuestion = captions || isCoding || voice.error;
   const controls = <div className="tools">
-    {!isCoding && <button className={isRecording ? 'live' : 'primary'} disabled={busy || micBusy || isPaused || timeLeft === 0}
+    {!isCoding && <button className={isRecording ? 'live' : 'primary'} disabled={busy || micBusy || timeLeft === 0}
       onClick={isRecording ? stopSpeech : () => startSpeechRecording()}>
       {isRecording ? <Square/> : <Mic/>}{micBusy ? 'Please wait…' : isRecording ? 'Stop speaking' : 'Speak'}
     </button>}
@@ -461,21 +453,16 @@ export default function InterviewArena() {
   </div>;
 
   return <main className="call room">
-    <header inert={isPaused}>
+    <header>
       <AudioLines className="brand"/>
       <strong className="truncate">{interview.role || 'Mock interview'}</strong>
       <span className="timer" data-warning={timeLeft < totalTime * .25}><Clock3/>{fmtTime(timeLeft)}</span>
-      <button id="arena-pause-btn" aria-label="Pause interview" disabled={busy || !timeLeft || micBusy} onClick={() => {
-        voice.cancel();
-        if (isRecording) stopSpeech();
-        void syncClock('pause');
-      }}><Pause/></button>
       <button id="arena-end-btn" className="end" disabled={busy || micBusy || isRecording}
-        onClick={() => { if (window.confirm('Finish the interview and save your current answer?')) handleCompleteInterview(); }}>
+        onClick={() => { if (window.confirm('End the interview and submit your current answer? You cannot rejoin after ending.')) handleCompleteInterview(); }}>
         <PhoneOff/> End
       </button>
     </header>
-    {activeQuestion && timeLeft > 0 ? <div className="call-grid" data-code={isCoding} inert={isPaused}>
+    {activeQuestion && timeLeft > 0 ? <div className="call-grid" data-code={isCoding}>
       <section className="stage">
         <div className="tiles">
           <div className="host tile" data-speaking={voice.speaking}>
@@ -491,7 +478,8 @@ export default function InterviewArena() {
 
       <section className="notes">
         <div className="scroll">
-          <div className="eyebrow">{isCoding ? 'Coding exercise' : 'Question'} {currentIndex + 1} of {totalQuestions}</div>
+          <div className="eyebrow">{activeQuestion.stage || (isCoding ? 'Coding' : 'Question')} · {currentIndex + 1} of {totalQuestions}</div>
+          <small>Suggested time: {fmtTime(Math.round(pacing * 60))} · Adjust your pace as needed</small>
           <progress value={currentIndex + 1} max={totalQuestions} aria-label="Question progress"/>
           {showQuestion ? <div key={activeQuestion._id} className="prompt">
             <QuestionText text={activeQuestion.text || activeQuestion.question}/>
@@ -585,10 +573,5 @@ export default function InterviewArena() {
         </div>
       </section>
     </div> : <div className="lobby">Session finished. Select End to retry saving if needed.</div>}
-    {isPaused && <div className="lobby pause" role="dialog" aria-modal="true">
-      <h1>Interview paused</h1>
-      <p>Timer stopped. Camera and microphone off.</p>
-      <button autoFocus id="arena-resume-btn" className="primary" disabled={busy} onClick={() => syncClock('resume')}><Play/> Resume interview</button>
-    </div>}
   </main>;
 }

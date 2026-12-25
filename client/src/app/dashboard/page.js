@@ -1,5 +1,7 @@
 'use client';
 
+import { useInterviewExpiry } from '@/services/useInterviewExpiry';
+
 import { CirclePlay, FileText, BarChart3, Plus, Trash2 } from 'lucide-react';
 import { scheduleLoad } from '@/services/scheduleLoad';
 
@@ -68,9 +70,10 @@ function StatTile({ value, label, trend }) {
 
 function SessionRow({ session }) {
   const score = session.overallScore ?? session.score;
-  const isCompleted = session.status === 'completed';
-  const hasScore = isCompleted && Number.isFinite(score);
-  const label = session.status === 'active' ? 'In progress' : isCompleted ? 'Completed' : 'Scheduled';
+  const hasReport = ['completed', 'stopped'].includes(session.status);
+  const hasScore = hasReport && Number.isFinite(score);
+  const label = session.status === 'stopped' ? `Stopped · ${session.answeredQuestions}/${session.totalQuestions} answered`
+    : session.status === 'active' ? 'Rejoin' : hasReport ? 'Completed' : 'Scheduled';
   const badgeClasses = session.status === 'completed'
     ? 'bg-success-light text-success border border-success-pale'
     : session.status === 'active'
@@ -79,7 +82,7 @@ function SessionRow({ session }) {
 
   return (
     <Link
-      href={isCompleted ? `/reports/${session._id}` : `/interview/${session._id}`}
+      href={hasReport ? `/reports/${session._id}` : `/interview/${session._id}`}
       className="no-underline block"
     >
       <div className="session-entry flex items-center gap-4 px-5 py-3.5 rounded-2xl border border-transparent transition-all duration-150 cursor-pointer hover:bg-surface-3 hover:border-bone">
@@ -94,7 +97,7 @@ function SessionRow({ session }) {
             <span className={`font-mono text-[11px] font-bold ${scoreTextClass(score)}`}>
               {score}
             </span>
-          ) : isCompleted ? (
+          ) : hasReport ? (
             <span className="text-steel" aria-label="Score unavailable">—</span>
           ) : (
             <div className="w-2 h-2 rounded-full bg-cobalt" />
@@ -144,6 +147,8 @@ export default function Dashboard() {
       setLoading(false);
     }
   }, []);
+
+  useInterviewExpiry(data?.ongoing, data?.serverNow, fetchDashboard);
 
   useEffect(() => {
     if (!authLoading) {
@@ -234,6 +239,17 @@ export default function Dashboard() {
         </div>
 
         {/* ── Top stats strip ─────────────────────────────────────────────── */}
+        {data?.ongoing?.map(session => (
+          <Link key={session._id} href={`/interview/${session._id}`}
+            className="mb-5 flex items-center justify-between flex-wrap gap-4 bg-white border border-cobalt rounded-2xl p-5 no-underline">
+            <div>
+              <div className="font-semibold text-navy">{session.role} &middot; Interview in progress</div>
+              <div className="text-sm text-steel mt-1">Ends at {new Date(session.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} local time. No extra credits to rejoin.</div>
+            </div>
+            <span className="bg-cobalt text-white px-5 py-3 rounded-xl font-semibold">Rejoin interview &rarr;</span>
+          </Link>
+        ))}
+
         <div className="bg-white border border-bone rounded-3xl shadow-sm p-0 mb-6 overflow-hidden" id="dash-stats-strip">
           <div className="grid grid-cols-2 sm:grid-cols-4">
             <StatTile value={`${summary.practiceStreak ?? 0}d`} label="Practice streak" />
@@ -294,6 +310,7 @@ export default function Dashboard() {
                   >
                     <option value="all" className="bg-white text-navy">All</option>
                     <option value="completed" className="bg-white text-navy">Completed</option>
+                    <option value="stopped" className="bg-white text-navy">Stopped</option>
                     <option value="active" className="bg-white text-navy">Active</option>
                   </select>
                 </div>

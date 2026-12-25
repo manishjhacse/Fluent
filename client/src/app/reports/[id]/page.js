@@ -231,6 +231,30 @@ export default function ReportScorecard() {
 
   if (!report) return null;
 
+  if (report.status === 'stopped') {
+    const { answeredQuestions, totalQuestions, overallScore, gradedQuestions } = report;
+    return (
+      <div className="workspace">
+        <CommandRail />
+        <main className="workspace-body">
+          <button className="text-cobalt mb-5" onClick={() => router.push('/reports')}>Back to reports</button>
+          <section className="bg-white border border-bone rounded-3xl shadow-sm p-6 sm:p-9 mb-6">
+            <p className="text-steel mb-3">{report.role} &middot; {report.stopReason === 'expired' ? 'Time expired' : 'Ended early'}</p>
+            <h1 className="text-2xl font-semibold text-navy">Interview stopped after {answeredQuestions} of {totalQuestions} questions answered</h1>
+            <div className="mt-5 text-3xl font-semibold text-cobalt">
+              {overallScore == null ? 'No score' : <>{overallScore}<span className="text-lg text-steel"> / 100</span></>}
+            </div>
+            <p className="mt-2 text-steel">{gradedQuestions
+              ? <>Average of {gradedQuestions} graded {gradedQuestions === 1 ? 'answer' : 'answers'}. Skipped and unanswered questions are excluded.</>
+              : answeredQuestions ? 'No grades are available for your submitted answers.' : 'No answers were submitted.'}</p>
+            <p className="border-t border-bone pt-4 mt-5 text-sm text-steel">This private result is excluded from completed interview statistics. Session credits have been used.</p>
+          </section>
+          {answers.map((answer, i) => <AnswerCard key={answer._id} answer={answer} idx={i} />)}
+        </main>
+      </div>
+    );
+  }
+
   const {
     overallScore = 0,
     grade = 'N/A',

@@ -84,8 +84,8 @@ export function welcome(user) {
     preview: 'Use your credits for resume analysis and practice interviews.',
     label: 'GETTING STARTED', title: 'Welcome to Fluent.',
     intro: greet(user) + 'your account is ready. You have 5 free credits to practice for your next interview.',
-    rows: [['Resume analysis', '1 credit'], ['Easy or medium interview, up to 20 minutes', '2 credits'], ['Hard interview or any session over 20 minutes', '3 credits']],
-    note: 'You can use all five credits for a resume analysis and two 20-minute interviews on medium difficulty. Try the demo checkout once for 5 extra credits. No money is charged.',
+    rows: [['Resume analysis', '1 credit'], ['Easy or medium interview, up to 30 minutes', '2 credits'], ['Hard interview or any session over 30 minutes', '3 credits']],
+    note: 'You can use all five credits for a resume analysis and two 30-minute interviews on medium difficulty. Try the demo checkout once for 5 extra credits. No money is charged.',
     action: ['Open dashboard', '/dashboard'],
   });
 }

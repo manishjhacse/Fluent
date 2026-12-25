@@ -16,6 +16,7 @@ const questionSchema = new mongoose.Schema({
     enum: ['conceptual', 'coding', 'behavioral', 'scenario'],
     default: 'conceptual',
   },
+  stage: String,
   isFollowUp: { type: Boolean, default: false },
   expectedTopics: [String],
   codeSnippet: {

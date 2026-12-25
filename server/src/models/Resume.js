@@ -9,6 +9,7 @@ const resumeSchema = new mongoose.Schema({
   },
   fileUrl:       { type: String, required: true },
   publicId:      { type: String, default: '' },   // ImageKit file ID
+  interviewSummary: { type: mongoose.Schema.Types.Mixed, select: false },
   extractedText: { type: String, default: '' },
 
   // ── Async parse status ──────────────────────────────────────────────────

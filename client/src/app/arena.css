@@ -92,7 +92,6 @@
 .call summary { color: #b5cdff; cursor: pointer; margin-bottom: 10px; }
 .call .coding { margin-top: 18px; border-radius: 12px; overflow: hidden; background: white; color: #16203a; }
 .call .editor-mode { font-size: 13px; cursor: pointer; text-decoration: underline; }
-.call .pause { position: fixed; inset: 0; background: #101726; z-index: 50; text-align: center; }
 @media (min-width: 901px) {
   .call [data-code=true] .tiles { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .call [data-code=true] .orb { width: 76px; }

@@ -1,3 +1,4 @@
+import { expireSessions, includeStoppedResults } from '../services/interviewSession.js';
 import Analytics from '../models/Analytics.js';
 import Resume from '../models/Resume.js';
 import Interview from '../models/Interview.js';
@@ -10,6 +11,7 @@ import CustomError from '../utils/CustomError.js';
 import { catchAsync } from '../middleware/errorHandler.js';
 
 export const getDashboardData = catchAsync(async (req, res, next) => {
+  await expireSessions(req.user._id);
   // 1) Find user analytics
   let analytics = await Analytics.findOne({ userId: req.user._id });
   if (!analytics) {
@@ -30,7 +32,7 @@ export const getDashboardData = catchAsync(async (req, res, next) => {
   const resumeScore = latestResume ? latestResume.score : 0;
 
   // Count completions even while a report is pending. $avg skips nulls but includes zeros.
-  const [{ recentInterviews, totals }] = await Interview.aggregate([
+  const [{ recentInterviews, ongoing, totals }] = await Interview.aggregate([
     { $match: { userId: req.user._id } },
     { $lookup: {
       from: Report.collection.name,
@@ -44,6 +46,7 @@ export const getDashboardData = catchAsync(async (req, res, next) => {
     { $set: { overallScore: { $ifNull: [{ $first: '$report.overallScore' }, null] } } },
     { $unset: 'report' },
     { $facet: {
+      ongoing: [{ $match: { status: 'active' } }, { $sort: { expiresAt: 1 } }, { $project: { role: 1, expiresAt: 1, status: 1 } }],
       recentInterviews: [{ $sort: { createdAt: -1 } }, { $limit: 5 }],
       totals: [
         { $match: { status: 'completed' } },
@@ -52,6 +55,7 @@ export const getDashboardData = catchAsync(async (req, res, next) => {
     } },
   ]);
 
+  await includeStoppedResults(recentInterviews);
   // 4) Identify weaknesses to recommend practice areas
   const recommendedPracticeAreas = [];
   const sortedSkills = [...(analytics.skillsTracking || [])].sort((a, b) => a.level - b.level);
@@ -90,7 +94,7 @@ export const getDashboardData = catchAsync(async (req, res, next) => {
       skillsTracking: analytics.skillsTracking,
       weeklyProgress: analytics.weeklyProgress,
       monthlyProgress: analytics.monthlyProgress,
-      recentInterviews,
+      recentInterviews, ongoing, serverNow: Date.now(),
       recommendedPracticeAreas,
       todos: analytics.todos,
       achievements,

@@ -34,18 +34,19 @@ const interviewSchema = new mongoose.Schema({
     required: true,
   },
   voiceEnabled: { type: Boolean, default: false },
+  questionCount: Number,
   duration: {
     type: Number, // In minutes, e.g., 15, 30, 45, 60
     default: 30,
   },
   status: {
     type: String,
-    enum: ['pending', 'active', 'completed'],
+    enum: ['pending', 'active', 'completed', 'stopped'],
     default: 'pending',
   },
   startedAt: Date,
   expiresAt: Date,
-  pausedAt: Date,
+  stopReason: { type: String, enum: ['expired', 'early'] },
   currentQuestionIndex: {
     type: Number,
     default: 0,
@@ -57,6 +58,8 @@ const interviewSchema = new mongoose.Schema({
 }, {
   timestamps: true,
 });
+
+interviewSchema.index({ status: 1, expiresAt: 1 });
 
 const Interview = mongoose.model('Interview', interviewSchema);
 export default Interview;

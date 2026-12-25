@@ -1,3 +1,4 @@
+import { interviewSummary } from './interviewProfile.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import mammoth from 'mammoth';
 import ImageKit from '@imagekit/nodejs';
@@ -220,6 +221,7 @@ class ResumeService {
       console.log('💾 [ResumeService:parseInBackground] Updating Resume document with parsed critique...');
       await Resume.findByIdAndUpdate(resumeId, {
         skills, experience, projects, education, score,
+        interviewSummary: interviewSummary({ skills, experience, projects }),
         strengths:   Array.isArray(parsedData.strengths)   ? parsedData.strengths   : [],
         weaknesses:  Array.isArray(parsedData.weaknesses)  ? parsedData.weaknesses  : [],
         suggestions: Array.isArray(parsedData.suggestions) ? parsedData.suggestions : [],

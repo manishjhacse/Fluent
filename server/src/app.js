@@ -1,3 +1,4 @@
+import { expireSessions } from './services/interviewSession.js';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -149,6 +150,9 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
+  const sweep = () => expireSessions().catch(err => console.error('Interview expiry failed', err.message));
+  sweep();
+  setInterval(sweep, 30000).unref();
   console.log(`[SERVER] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   console.log(`[SERVER] Health check: http://localhost:${PORT}/api/health`);
 });
