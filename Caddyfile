@@ -1,0 +1,9 @@
+{$DOMAIN} {
+    @backend path /api /api/*
+    handle @backend {
+        reverse_proxy api:5000
+    }
+    handle {
+        reverse_proxy web:3000
+    }
+}

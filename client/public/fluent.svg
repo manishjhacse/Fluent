@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="288" viewBox="0 0 320 96" role="img" aria-label="Fluent">
+  <defs>
+    <linearGradient id="blue" x2=".8" y2="1">
+      <stop stop-color="#27baff"/>
+      <stop offset=".65" stop-color="#2854eb"/>
+      <stop offset="1" stop-color="#5639d9"/>
+    </linearGradient>
+  </defs>
+  <g id="mark">
+    <path fill="url(#blue)" d="M26 6H63Q85 6 85 28V55Q85 77 63 77H42L22 90Q17 93 17 87V76Q3 72 3 55V28Q3 6 26 6Z"/>
+    <path fill="#fff" d="M24 36Q24 23 37 23H66Q66 34 55 34H36V40H58Q58 51 47 51H36V54Q36 65 24 65Z"/>
+  </g>
+  <g fill="#102345" transform="translate(10 0) scale(.88 1)">
+    <path d="M101 18H143V29H114V44H139V55H114V77H101Z M150 15H162V77H150Z"/>
+    <path d="M171 33H183V58Q183 68 191 68Q201 68 201 56V33H213V77H202V71Q197 78 188 78Q171 78 171 59Z"/>
+    <path fill-rule="evenodd" d="M264 58H232Q233 69 244 69Q251 69 256 64L263 71Q256 78 244 78Q220 78 220 55C220 24 266 23 264 58ZM232 50H252C251 38 234 38 232 50Z"/>
+    <path d="M271 33H282V39Q287 32 296 32Q313 32 313 51V77H301V52Q301 42 293 42Q283 42 283 54V77H271Z"/>
+    <path d="M325 22H337V33H349V43H337V61Q337 70 349 67V77Q325 82 325 63V43H318V33H325Z"/>
+  </g>
+</svg>

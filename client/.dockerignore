@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!src/
+!public/
+!next.config.mjs
+!postcss.config.mjs
+!jsconfig.json
+**/.env*
