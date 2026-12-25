@@ -99,10 +99,20 @@ export default function BillingDashboard() {
           {demoUsed ? <p className="text-steel mt-4 leading-relaxed">
             {subscription?.creditsRemaining === 0 ? 'You’ve used all your credits.' : 'You can still use your remaining credits.'} Each account gets one demo top-up. Fluent does not sell additional credits.
           </p> : <>
-            <p className="text-steel my-4 leading-relaxed">The ₹50 shown in checkout is simulated. No money will be taken. If UPI is available, enter <strong>success@razorpay</strong>. Never enter real payment details.</p>
+            <p className="text-steel mt-3 leading-relaxed">The ₹50 payment is simulated. You won’t be charged. Never enter real banking details.</p>
+            <div className="my-4 rounded-2xl bg-linen p-4 text-sm leading-relaxed">
+              <h3 className="font-semibold text-navy">How to complete the demo</h3>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-steel marker:font-semibold marker:text-cobalt">
+                <li>Click <strong>Try test payment</strong> below.</li>
+                <li>Select <strong>Netbanking</strong> (Internet Banking) and choose any listed bank.</li>
+                <li>Continue to the mock bank page and click <strong>Success</strong>.</li>
+              </ol>
+              <p className="mt-3 text-steel">Fluent adds 5 credits after verification.</p>
+            </div>
             <button type="submit" disabled={busy || !ready || demoUsed !== false} className="flex gap-2 items-center justify-center w-full bg-cobalt text-white font-semibold rounded-xl p-4 disabled:opacity-50">
               {busy ? 'Processing…' : 'Try test payment · Get 5 credits'} <ArrowRight size={18}/>
             </button>
+            <p className="mt-3 text-sm text-steel">If you prefer UPI, use the test ID <strong>success@razorpay</strong> when available.</p>
             <p className="text-xs mt-4 text-steel leading-relaxed"><ShieldCheck className="inline mr-1" size={16}/>Test mode only · <Link href="/terms" className="underline">Terms</Link> · <Link href="/refund" className="underline">Demo policy</Link></p>
           </>}
         </form>
