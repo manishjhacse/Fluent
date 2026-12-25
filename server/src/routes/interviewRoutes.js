@@ -1,7 +1,6 @@
 import express from 'express';
 import {
   createInterview,
-  runCode,
   startInterview,
   sessionClock,
   submitAnswer,
@@ -22,7 +21,6 @@ router.use(protect);
 
 router.post('/', validateInterviewSetup, createInterview);
 router.post('/create', validateInterviewSetup, createInterview);
-router.post('/run-code', validateObjectId('interviewId'), validateObjectId('questionId'), runCode);
 router.post('/:id/clock', validateObjectId('id'), sessionClock);
 router.post('/:id/start', validateObjectId('id'), startInterview);
 router.post('/:id/submit-answer', validateObjectId('id'), validateObjectId('questionId'), submitAnswer);

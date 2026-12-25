@@ -62,8 +62,6 @@ export default function InterviewArena() {
   const [plainEditor, setPlainEditor] = useState(false);
   const [codeAnswer, setCodeAnswer] = useState('');
   const [codeLanguage, setCodeLanguage] = useState('javascript');
-  const [runningCode, setRunningCode] = useState(false);
-  const [runResults, setRunResults] = useState(null);
   const [answerMode, setAnswerMode] = useState('text'); // 'text' | 'voice' | 'code'
 
   const [monacoStatus, setMonacoStatus] = useState('idle');
@@ -96,7 +94,6 @@ export default function InterviewArena() {
   const [speechLocale, setSpeechLocale] = useState('en-IN');
   const { attach, ...camera } = useCamera();
   const closeCamera = camera.close;
-  const runVersion = useRef(0);
 
   const [answersLog, setAnswersLog] = useState({});
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
@@ -204,7 +201,6 @@ export default function InterviewArena() {
   // ── Fetch interview ────────────────────────────────────────────────────
   const prepareQuestion = useCallback((q, voiceEnabled) => {
     if (!q) return;
-    runVersion.current++;
     setTextAnswer('');
     setMicError('');
     confidenceSumRef.current = 0;
@@ -212,8 +208,6 @@ export default function InterviewArena() {
     setPlainEditor(window.matchMedia('(max-width: 767px)').matches);
     setCodeAnswer(q.codeSnippet || '');
     setCodeLanguage(q.codeLanguage || 'javascript');
-    setRunResults(null);
-    setRunningCode(false);
     setWasVoiceAnswer(false);
     setSpeechConfidence(null);
     setPausesCount(0);
@@ -388,29 +382,7 @@ export default function InterviewArena() {
     finally { setSkippingQuestion(false); }
   };
 
-  const updateCode = value => {
-    runVersion.current++;
-    setRunningCode(false);
-    setRunResults(null);
-    setCodeAnswer(value || '');
-  };
-
-  const handleRunCode = async () => {
-    const activeQ = questions[currentIndex];
-    if (!activeQ) return;
-    const version = ++runVersion.current;
-    setRunningCode(true); setRunResults(null);
-    try {
-      const res = await api.post('/interviews/run-code', { interviewId, code: codeAnswer, language: codeLanguage, questionId: activeQ._id });
-      if (res.data?.status === 'success') {
-        if (version !== runVersion.current) return;
-        setRunResults(res.data);
-        const { passed, total } = res.data.summary;
-        toast.info(res.data.estimated ? 'AI estimate' : 'Tests run', `${passed}/${total} passed.`);
-      }
-    } catch (err) { if (version === runVersion.current) toast.error('Code runner error', err.response?.data?.message || 'Execution failed.'); }
-    finally { if (version === runVersion.current) setRunningCode(false); }
-  };
+  const updateCode = value => setCodeAnswer(value || '');
 
   if (authLoading || !isAuthenticated) return <div className="call lobby">Checking your session…</div>;
 
@@ -508,7 +480,7 @@ export default function InterviewArena() {
                     <div className="editor-controls flex-wrap flex items-center gap-3 px-5 py-3 border-b border-bone">
                       <select
                         value={codeLanguage}
-                        onChange={(e) => { runVersion.current++; setRunningCode(false); setCodeLanguage(e.target.value); setRunResults(null); }}
+                        onChange={e => setCodeLanguage(e.target.value)}
                         aria-label="Code language"
                         id="arena-code-lang"
                         className="bg-white border border-bone rounded-lg text-navy text-[12px] px-2.5 py-1.5 cursor-pointer outline-none font-mono"
@@ -524,14 +496,6 @@ export default function InterviewArena() {
                         onClick={() => setPlainEditor(current => !current)}
                       >
                         {monacoStatus === 'offline' ? 'Monaco offline' : plainEditor ? 'Use Monaco' : 'Use plain text'}
-                      </button>
-                      <button
-                        onClick={handleRunCode}
-                        disabled={busy || runningCode || isAnswered || !codeAnswer.trim()}
-                        id="arena-run-code"
-                        className="px-3.5 py-1.5 text-[12px] font-semibold bg-cobalt border-none rounded-lg text-white cursor-pointer flex items-center gap-1.5 hover:bg-cobalt-hover disabled:opacity-50"
-                      >
-                        {runningCode ? <><span className="inline-block w-3 h-3 border-2 border-white/25 border-t-white rounded-full animate-spin" />Running…</> : <>Check with AI</>}
                       </button>
                     </div>
 
@@ -557,23 +521,7 @@ export default function InterviewArena() {
                       )}
                     </div>
 
-                    {runResults && (
-                      <div className="px-5 py-3.5 border-t border-bone">
-                        <p className="text-[12px] text-steel mb-2 font-semibold tracking-[0.06em] uppercase">
-                          {runResults.estimated ? 'AI estimate' : 'Results'} — {runResults.summary?.passed}/{runResults.summary?.total} tests passed
-                        </p>
-                        {runResults.results?.map((r, i) => (
-                          <div key={i} className="flex items-start gap-2 mb-1.5">
-                            <span className={`text-[12px] shrink-0 ${r.passed ? 'text-success' : 'text-error'}`}>
-                              {r.passed ? '✓' : '✗'}
-                            </span>
-                            <span className="font-mono text-[12px] text-steel break-all">
-                              {r.description || `Test ${i + 1}: input(${r.input}) → expected ${r.expected}, got ${r.actual}`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    <small>Your code will be reviewed after submission.</small>
                   </div>
                 )}
 
@@ -608,7 +556,7 @@ export default function InterviewArena() {
         <div className="send">
           <button id="arena-skip-btn" disabled={locked || isAnswered} onClick={handleSkipQuestion}>Skip</button>
           <button id="arena-submit-btn" className="primary" disabled={locked || isAnswered || !(isCoding ? codeAnswer : textAnswer).trim()} onClick={handleSubmitAnswer}>
-            {submittingAnswer ? 'Sending…' : isFinal ? 'Finish interview' : 'Next question'} <ArrowRight/>
+            {submittingAnswer ? 'Sending…' : isFinal ? 'Finish interview' : isCoding ? 'Submit & next' : 'Next question'} <ArrowRight/>
           </button>
         </div>
       </section>

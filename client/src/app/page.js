@@ -532,7 +532,7 @@ export default function Landing() {
         <div>
           {[
             [Mic, 'Practice out loud', 'Pick a role and answer questions by voice or text.'],
-            [Code2, 'Work through code', 'Get AI estimates for your solution using sample inputs.'],
+            [Code2, 'Work through code', 'Submit your solution and review feedback in your interview report.'],
             [BarChart3, 'Review your answers', 'See your scorecard and choose what to practice next.'],
           ].map(([Icon, title, description]) => (
             <div key={title}>

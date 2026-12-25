@@ -76,7 +76,11 @@ export function useQuestionVoice(question, autoPlay, blocked) {
       return;
     }
     const speech = new SpeechSynthesisUtterance((question.text || question.question || '').replace(/[`*]/g, ''));
-    speech.lang = 'en-US';
+    speech.lang = 'en-IN';
+    const voices = window.speechSynthesis.getVoices();
+    const indian = voices.find(v => /^en[-_]IN\b/i.test(v.lang))
+      || voices.find(v => /^en/i.test(v.lang) && /\bIndia(n)?\b/i.test(v.name));
+    if (indian) speech.voice = indian;
     speech.rate = 0.97;
     utterance.current = speech;
     setSpeaking(true);
@@ -94,12 +98,20 @@ export function useQuestionVoice(question, autoPlay, blocked) {
   const last = useRef(null);
   useEffect(() => {
     if (blocked || !question || last.current === question) return;
-    const task = setTimeout(() => {
+    const synth = window.speechSynthesis;
+    const waitForVoices = autoPlay && synth && !synth.getVoices().length;
+    const start = () => {
+      if (last.current === question) return;
       last.current = question;
       setError('');
       if (autoPlay) play();
-    }, 0);
-    return () => clearTimeout(task);
+    };
+    const task = setTimeout(start, waitForVoices ? 750 : 0);
+    if (waitForVoices) synth.addEventListener('voiceschanged', start);
+    return () => {
+      clearTimeout(task);
+      synth?.removeEventListener('voiceschanged', start);
+    };
   }, [question, autoPlay, blocked, play]);
   useEffect(() => cancel, [question, blocked, cancel]);
   return { speaking, error, cancel, play };

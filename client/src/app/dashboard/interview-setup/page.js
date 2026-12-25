@@ -32,7 +32,7 @@ const LEVELS = [
 const TYPES = [
   { value: 'conceptual', label: 'Conceptual', desc: 'Behavioral, STAR method, system intuition' },
   { value: 'coding', label: 'Coding', desc: 'Algorithms, data structures, live code editor' },
-  { value: 'hybrid', label: 'Hybrid', desc: 'Both coding and conceptual rounds' },
+  { value: 'hybrid', label: 'Hybrid', desc: 'Alternate discussion and coding, starting with discussion' },
 ];
 
 const DIFFICULTIES = [
@@ -350,7 +350,7 @@ export default function InterviewSetup() {
               <div className="flex items-center gap-4 p-5 rounded-2xl border border-bone bg-white">
                 <div className="flex-1">
                   <p className="text-[14px] font-semibold text-navy mb-0.5">Read questions aloud</p>
-                  <p className="text-[12px] text-steel">Automatically play each question. You can replay it during the call.</p>
+                  <p className="text-[12px] text-steel">Questions play in Indian English when available. Replay them anytime.</p>
                 </div>
                 <button
                   type="button"

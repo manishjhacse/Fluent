@@ -1,3 +1,4 @@
+import { fallbackQuestion } from '../services/questionPlan.js';
 import { debit, restore, interviewPrice } from '../services/credits.js';
 import { publicFields, publicReport } from '../services/publicReport.js';
 import { startClock, changeClock, clockState, checkActive, gradeAnswer, gradedAnswers } from '../services/interviewSession.js';
@@ -208,37 +209,13 @@ export const createInterview = catchAsync(async (req, res, next) => {
   let savedQ;
   try {
     const maxQuestions = getMaxQuestions(duration, difficulty);
-    let firstQuestion;
-    if (!resumeText && type !== 'coding') {
-      firstQuestion = {
-        text: `Welcome to your mock interview for the ${role} position. To start, could you please introduce yourself, briefly describe your professional background, and highlight your core areas of expertise?`,
-        type: 'conceptual',
-        expectedTopics: ['introduction', 'background', 'experience', 'skills'],
-        codeSnippet: '',
-        codeLanguage: '',
-        testCases: []
-      };
-    } else {
-      try {
-        firstQuestion = await AIService.generateNextQuestion({
-          role, experienceLevel, difficulty, type, companyType: resolvedCompanyType,
-          resumeText, skills, projects,
-          previousQuestionsAndAnswers: [],
-          countIndex: 0,
-          totalQuestions: maxQuestions,
-        });
-      } catch (err) {
-        console.error('⚠️ [interviewController:createInterview] AI question generation failed. Using fallback question.', err.message);
-        firstQuestion = {
-          text: `Can you describe your experience working with ${role} technologies and outline a challenging project you successfully delivered?`,
-          type: 'conceptual',
-          expectedTopics: ['experience', 'project details', 'problem solving'],
-          codeSnippet: '',
-          codeLanguage: '',
-          testCases: []
-        };
-      }
-    }
+    const firstQuestion = await askQuestion({
+      role, experienceLevel, difficulty, type, companyType: resolvedCompanyType,
+      resumeText, skills, projects, previousQuestionsAndAnswers: [],
+      countIndex: 0, totalQuestions: maxQuestions,
+    });
+    const firstName = req.user.name?.trim().split(/\s+/)[0];
+    if (firstName) firstQuestion.text = 'Hi ' + firstName + '. ' + firstQuestion.text;
 
     savedQ = await Question.create({
       interviewId: interview._id,
@@ -314,6 +291,15 @@ export const sessionClock = catchAsync(async (req, res, next) => {
 
 // ─── SUBMIT ANSWER ────────────────────────────────────────────────────────────
 
+async function askQuestion(context) {
+  try {
+    return await AIService.generateNextQuestion(context);
+  } catch (err) {
+    console.warn('Using an interview fallback question:', err.message);
+    return fallbackQuestion(context);
+  }
+}
+
 const generations = new Map();
 function nextFor(interview, interviewId, userId, maxQuestions) {
   const key = interviewId + ':' + interview.currentQuestionIndex;
@@ -336,14 +322,12 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
     const previousQA = pastQuestions.map(q => {
       const ans = pastAnswers.find(a => a.questionId.toString() === q._id.toString());
       return {
-        question: q.text,
-        answer: ans ? (q.type === 'coding' ? ans.codeSubmitted : ans.userAnswer) : '(No response)',
+        question: q.text, type: q.type,
+        answer: ans && !ans.isSkipped ? (q.type === 'coding' ? ans.codeSubmitted : ans.userAnswer) : '',
       };
     });
 
-    let nextQData;
-    try {
-      nextQData = await AIService.generateNextQuestion({
+    const nextQData = await askQuestion({
         role: interview.role,
         experienceLevel: interview.experienceLevel,
         difficulty: interview.difficulty,
@@ -355,18 +339,7 @@ async function generateNext(interview, interviewId, userId, maxQuestions) {
         previousQuestionsAndAnswers: previousQA,
         countIndex: interview.currentQuestionIndex,
         totalQuestions: maxQuestions,
-      });
-    } catch (err) {
-      console.error('⚠️ [interviewController:submitAnswer] AI next question generation failed. Using fallback question.', err.message);
-      nextQData = {
-        text: `Based on your responses so far, can you discuss how you handle code quality, unit testing, and team collaboration in your development workflow?`,
-        type: 'conceptual',
-        expectedTopics: ['code quality', 'testing', 'collaboration'],
-        codeSnippet: '',
-        codeLanguage: '',
-        testCases: []
-      };
-    }
+    });
 
     return Question.findOneAndUpdate(
       { interviewId, order: interview.currentQuestionIndex + 1 },
@@ -727,56 +700,4 @@ export const getSharedReport = catchAsync(async (req, res, next) => {
     result.hireability = computeHireability(result.overallScore);
   }
   res.status(200).json({ status: 'success', data: { report: result } });
-});
-
-// ─── ESTIMATE CODE RESULTS ─────────────────────────────────────────────────────
-
-export const runCode = catchAsync(async (req, res, next) => {
-  const { code, language, questionId, interviewId } = req.body;
-
-  if (typeof code !== 'string' || !code.trim()) return next(new CustomError('Please provide code to run.', 400));
-  if (!questionId || !interviewId) return next(new CustomError('Interview and question IDs are required.', 400));
-
-  const interview = await Interview.findOne({ _id: interviewId, userId: req.user._id });
-  if (!interview) return next(new CustomError('Interview session not found.', 404));
-  checkActive(interview);
-
-  const question = await Question.findOne({ _id: questionId, interviewId });
-  if (!question) return next(new CustomError('Question not found for this interview.', 404));
-
-  const existingAnswer = await Answer.findOne({ interviewId, questionId });
-  if (existingAnswer) {
-    return next(new CustomError('An answer has already been submitted for this question.', 400));
-  }
-
-  const testCases = question.testCases || [];
-  if (testCases.length === 0) {
-    return next(new CustomError('No test cases defined for this question.', 400));
-  }
-
-  const lang = String(language || 'javascript').toLowerCase();
-  if (!['javascript', 'python', 'java', 'cpp', 'go', 'rust'].includes(lang) ||
-      typeof code !== 'string' || code.length > 30000) throw new CustomError('Invalid code submission.', 400);
-  // Never execute candidate code in the API process that holds payment secrets.
-
-  const evaluation = await AIService.callAI(
-    `You are a code evaluator. Evaluate if the submitted ${lang} code is logically correct for the given test cases.`,
-    `Code:\n${code}\n\nTest Cases:\n${JSON.stringify(testCases)}\n\nReturn JSON: {"results": [{"input": "...", "expected": "...", "actual": "...", "passed": true/false}]}`,
-    true
-  );
-
-  const results = evaluation?.results;
-  if (!Array.isArray(results) || results.length !== testCases.length ||
-      results.some(r => typeof r?.passed !== 'boolean' || r.actual == null)) {
-    return next(new CustomError('AI code evaluation is unavailable. Please try again.', 503));
-  }
-  const passed = results.filter(r => r.passed).length;
-  return res.status(200).json({
-    status: 'success', language: lang, estimated: true,
-    results: results.map((r, i) => ({
-      input: testCases[i].input, expected: testCases[i].output,
-      actual: String(r.actual), passed: r.passed,
-    })),
-    summary: { total: results.length, passed, failed: results.length - passed },
-  });
 });
